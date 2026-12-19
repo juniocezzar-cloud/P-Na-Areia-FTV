@@ -1,0 +1,22 @@
+{
+  "name": "pe-na-areia-ftv",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Jogo de futevôlei 3D para navegador (celular e computador).",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.40.0",
+    "@babylonjs/havok": "^1.3.14"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}
