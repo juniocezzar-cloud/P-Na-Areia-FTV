@@ -1,0 +1,52 @@
+# Assets e licenças
+
+Toda imagem, modelo, som ou HDRI que entrar no jogo precisa estar listado aqui, com a origem e a licença. Antes de usar um arquivo, confira se a licença permite uso em jogo publicado na internet.
+
+## Assets em uso
+
+Nesta primeira etapa o jogo não usa nenhum arquivo de terceiros. Tudo é gerado por código ou foi criado para este projeto.
+
+| Asset | Onde está | Origem | Licença |
+|---|---|---|---|
+| Ícones do app (PWA) | `public/icons/` | Criados para este projeto (`icon.svg` → PNG) | Do projeto |
+| Textura da areia | Gerada em `src/render/Materials.ts` | Código (ruído procedural) | Do projeto |
+| Textura da rede | Gerada em `src/render/Materials.ts` | Código | Do projeto |
+| Textura da bola | Gerada em `src/ball/Ball.ts` | Código | Do projeto |
+| Céu em gradiente | Gerado em `src/render/Lighting.ts` | Código | Do projeto |
+| Bonecos provisórios | `src/player/CapsulePlayerView.ts` | Formas básicas do Babylon.js | Do projeto |
+
+## Bibliotecas
+
+| Biblioteca | Uso | Licença |
+|---|---|---|
+| [Babylon.js](https://www.babylonjs.com/) (`@babylonjs/core`, `@babylonjs/loaders`) | Motor 3D e carregador glTF | Apache-2.0 |
+| [Havok Physics para Babylon.js](https://www.npmjs.com/package/@babylonjs/havok) (`@babylonjs/havok`) | Física | MIT |
+| [Vite](https://vitejs.dev/) | Build e servidor de desenvolvimento | MIT |
+| [vite-plugin-pwa](https://vite-pwa-org.netlify.app/) | Manifest e service worker (PWA) | MIT |
+
+## Pastas para os próximos assets
+
+```
+public/assets/
+├─ models/    personagens e cenário em .glb (glTF binário)
+├─ textures/  texturas PBR (albedo, normal, roughness/ORM), de preferência .ktx2 ou .webp
+├─ hdri/      ambiente em .env (pré-filtrado) ou .hdr
+└─ audio/     sons em .mp3/.ogg
+```
+
+## Fontes recomendadas (verifique a licença de cada arquivo)
+
+| Fonte | Tipo | Licença típica | Observação |
+|---|---|---|---|
+| [Mixamo](https://www.mixamo.com/) | Personagens e animações | Termos da Adobe: uso livre em jogos | Não pode redistribuir os arquivos "crus" separados do jogo |
+| [Poly Haven](https://polyhaven.com/) | HDRIs, texturas, modelos | CC0 | Ótimo para HDRI de praia |
+| [ambientCG](https://ambientcg.com/) | Texturas PBR | CC0 | Areia, madeira, tecido |
+| [Kenney](https://kenney.nl/) | Modelos, sons, UI | CC0 | |
+| [Freesound](https://freesound.org/) | Sons | Varia (CC0, CC-BY…) | CC-BY exige crédito no jogo |
+| [Sketchfab](https://sketchfab.com/) | Modelos | Varia por modelo | Filtrar por "Downloadable" + licença |
+
+### Modelo para nova linha
+
+| Asset | Onde está | Origem (link) | Autor | Licença | Data |
+|---|---|---|---|---|---|
+| Ex.: `jogador.glb` | `public/assets/models/` | https://… | Nome | CC0 / termos Mixamo | AAAA-MM-DD |

@@ -1,0 +1,188 @@
+# Pé Na Areia FTV
+
+Jogo de **futevôlei 3D** que roda direto no navegador do celular (iPhone e Android) e do computador, aberto por um link, sem instalar nada. Também pode ser "instalado" na tela inicial (PWA) para abrir em tela cheia.
+
+> **Etapa atual:** protótipo jogável, com visual simples (formas básicas) e foco na jogabilidade. O código já está organizado para receber modelos realistas (glTF + animações do Mixamo) e o multiplayer online.
+
+**Link do jogo:** https://juniocezzar-cloud.github.io/P-Na-Areia-FTV/ (funciona depois de ativar o GitHub Pages, veja [Publicação](#publicação)).
+
+## Como jogar
+
+Partida 2x2: você controla a sua dupla (laranja) contra a dupla da CPU (azul). O controle troca sozinho para o jogador da sua dupla mais perto de onde a bola vai cair. O botão **TROCAR** troca na hora.
+
+| Ação | Celular | Computador |
+|---|---|---|
+| Mover | Joystick (polegar esquerdo, em qualquer ponto da metade esquerda) | WASD ou setas |
+| Pular | PULAR | Espaço |
+| Toque / passe | TOQUE | J |
+| Ataque | ATAQUE | K |
+| Trocar jogador | TROCAR | Q ou Tab |
+| Trocar câmera | botão 🎥 no topo | C |
+
+- **Não existe toque com as mãos.** O jogo escolhe a parte do corpo pela altura da bola: **pé**, **coxa**, **peito** ou **cabeça**.
+- **TOQUE** faz o fundamento certo para o momento. No 1º toque é a recepção (bola alta no meio da quadra), no 2º a levantada para o parceiro perto da rede, e no 3º passa a bola para o outro lado.
+- **ATAQUE** manda a bola com força para a quadra adversária: de cabeça se a bola estiver alta (pule!), de pé se estiver mais baixa. O joystick no momento do ataque escolhe a direção (para os lados) e a profundidade (para frente, mais fundo).
+- **Saque:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE e use o joystick para mirar.
+- Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
+
+### Regras implementadas
+
+- Quadra oficial de 18 x 9 m, rede a 2,20 m.
+- Pontos corridos: toda jogada vale ponto. Quem ganha o ponto saca; ao recuperar o saque, a dupla alterna o sacador.
+- Até 3 toques por dupla. O mesmo jogador não pode tocar duas vezes seguidas.
+- Faltas: bola fora, 4 toques, dois toques seguidos, bola por baixo da rede ou por fora das antenas.
+- Partida de **12 ou 18 pontos** (escolha na tela inicial), com 2 pontos de vantagem.
+
+## Como rodar no computador
+
+É preciso ter o [Node.js](https://nodejs.org/) 20 ou mais recente.
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Abra o endereço que aparecer (normalmente http://localhost:5173).
+
+Outros comandos:
+
+| Comando | O que faz |
+|---|---|
+| `npm run build` | Confere os tipos e gera a versão final em `dist/` |
+| `npm run preview` | Serve a pasta `dist/` para testar a versão final |
+| `npm run typecheck` | Só confere os tipos do TypeScript |
+
+Dica: abra com `?autoplay` no fim do endereço (ex.: `http://localhost:5173/?autoplay`) para ver a IA jogando pelos dois lados. É útil para testar regras e desempenho.
+
+### Testar no celular sem publicar
+
+Com o celular e o computador **na mesma rede Wi-Fi**, rode `npm run dev` e abra no celular o endereço **Network** que aparece no terminal (ex.: `http://192.168.0.10:5173`).
+
+Nesse modo o PWA (instalar na tela inicial) não funciona, porque ele exige HTTPS. Para isso, use o link publicado.
+
+## Estrutura do projeto
+
+```
+├─ .github/workflows/deploy.yml   Deploy automático no GitHub Pages a cada push na main
+├─ public/
+│  ├─ assets/                     Modelos, texturas, HDRI e sons (veja ASSETS.md)
+│  └─ icons/                      Ícones do app (PWA)
+├─ src/
+│  ├─ main.ts                     Inicialização: telas, qualidade, início da partida
+│  ├─ config/                     Medidas da quadra e constantes de física/jogabilidade
+│  ├─ core/                       Game (orquestrador), física Havok, qualidade, eventos, aleatório
+│  ├─ render/                     Iluminação (sol, sombras, HDRI) e fábrica de materiais PBR
+│  ├─ court/                      Quadra, linhas, rede, postes e colisores
+│  ├─ ball/                       Bola (corpo Havok) e previsão de trajetória
+│  ├─ player/                     Estado, movimento, fundamentos e visual do jogador
+│  ├─ input/                      Teclado, joystick e botões touch → comandos
+│  ├─ ai/                         IA de uma dupla (usada pela CPU e pelo seu parceiro)
+│  ├─ match/                      Regras da partida (toques, saque, pontos, faltas)
+│  ├─ camera/                     Câmera em terceira pessoa e panorâmica
+│  ├─ ui/                         Tela inicial, placar, avisos e estilos
+│  └─ net/                        Tipos para o multiplayer futuro (ainda sem implementação)
+├─ ASSETS.md                      Origem e licença de cada asset
+└─ vite.config.ts                 Build e configuração do PWA
+```
+
+### Como as partes conversam
+
+```
+Teclado / Touch ──► InputManager ──┐
+                                   ├──► PlayerCommand ──► PlayerController (movimento)
+IA (TeamAI) ───────────────────────┘                       │
+                                                           ▼
+                         Skills (fundamentos) ──► Ball (Havok) ──► MatchRules (pontos/faltas)
+                                                           │
+                              PlayerView / Câmera / HUD ◄──┘  (só desenham o estado)
+```
+
+Três separações deixam o multiplayer e o visual realista mais fáceis:
+
+1. **Entrada separada da lógica.** Todo boneco é controlado por um `PlayerCommand` (mover, pular, tocar, atacar). Hoje ele vem do teclado/touch ou da IA; no online, virá pela rede.
+2. **Estado em dados puros.** `PlayerState`, `MatchRules` e a bola têm `snapshot()` serializável, pronto para ser enviado pela rede.
+3. **Visual separado do estado.** `PlayerView` é uma interface. Hoje usa `CapsulePlayerView` (formas básicas); `GltfPlayerView` já está pronto para um modelo `.glb` com animações (veja os comentários no arquivo).
+
+### Física
+
+- **Bola:** corpo dinâmico do **Havok**, com gravidade, quique baixo na areia (restituição 0,28) e colisão com a rede e os postes.
+- **Toques:** não são colisões físicas. Quando o jogador toca, o jogo calcula a velocidade exata para a bola chegar ao alvo (com um erro que depende da parte do corpo e da dificuldade). Isso deixa o controle preciso no celular e é mais fácil de sincronizar no online.
+- **Jogadores:** movimento cinemático próprio (sem Havok), mais responsivo e previsível.
+
+### Visual e desempenho
+
+- **Qualidade baixa / média / alta**, com detecção automática do aparelho (núcleos, memória, GPU). Dá para trocar na tela inicial.
+
+  | | Baixa | Média | Alta |
+  |---|---|---|---|
+  | Densidade de pixels | 1x | até 1,5x | até 2x |
+  | Antisserrilhado | não | sim | sim |
+  | Sombras | simples (disco) | 1024 px | 2048 px, suaves |
+  | Iluminação HDRI | não | sim | sim |
+
+- **Resolução dinâmica:** se o FPS ficar abaixo de ~27 por alguns segundos, o jogo reduz a resolução sozinho.
+- **HDRI:** coloque um arquivo `praia.env` (ou `.hdr`) em `public/assets/hdri/` e ele vira a luz ambiente e os reflexos dos materiais PBR (o caminho fica em `src/render/Lighting.ts`). Sem o arquivo, o jogo usa um céu em gradiente.
+- **Materiais PBR:** todos são criados em `src/render/Materials.ts`. Trocar cor por textura realista é feito lá.
+- O FPS aparece no canto superior esquerdo durante a partida.
+
+### Trocar pelos modelos realistas (próxima etapa)
+
+1. Baixe o personagem e as animações no Mixamo (idle, corrida, pulo, cabeceio, chute, domínio de peito/coxa…).
+2. No Blender, junte tudo em um único `.glb` e dê às animações os nomes da tabela `ANIM_NAMES` em `src/player/GltfPlayerView.ts`.
+3. Salve em `public/assets/models/` e registre no `ASSETS.md`.
+4. Em `src/core/Game.ts`, troque `new CapsulePlayerView(...)` por `await GltfPlayerView.load(...)`.
+
+## Publicação
+
+O deploy já está configurado: **a cada push na branch `main`**, o GitHub Actions gera o jogo e publica no GitHub Pages. O link fica sempre o mesmo.
+
+### O que você precisa fazer (uma vez só)
+
+1. Entre no repositório no GitHub: https://github.com/juniocezzar-cloud/P-Na-Areia-FTV
+2. Clique em **Settings** (Configurações) → no menu da esquerda, **Pages**.
+3. Em **Build and deployment** → **Source**, escolha **GitHub Actions**.
+4. Vá na aba **Actions**. Se o workflow "Deploy no GitHub Pages" falhou antes desse ajuste, abra a última execução e clique em **Re-run all jobs**. Ou faça qualquer novo push na `main`.
+5. Quando ficar verde (cerca de 1 a 2 minutos), o jogo estará em: **https://juniocezzar-cloud.github.io/P-Na-Areia-FTV/**
+
+Não precisa criar conta em outro serviço: o GitHub Pages é gratuito para repositórios públicos.
+
+### Abrir e instalar no celular
+
+- **iPhone (Safari):** abra o link → botão **Compartilhar** → **Adicionar à Tela de Início**. Abrindo pelo ícone, o jogo fica em tela cheia. No Safari comum, a barra do navegador continua aparecendo, porque o iPhone não permite tela cheia em sites.
+- **Android (Chrome):** abra o link → menu **⋮** → **Instalar app** (ou **Adicionar à tela inicial**). Ao tocar em JOGAR, o jogo também tenta entrar em tela cheia e travar na horizontal.
+- Jogue com o celular **deitado**. Em pé, aparece um aviso para girar.
+
+### Alternativa: Vercel
+
+Se preferir a Vercel: crie uma conta em https://vercel.com com o login do GitHub → **Add New… → Project** → importe `P-Na-Areia-FTV` → ela detecta o Vite sozinha (build `npm run build`, pasta `dist`) → **Deploy**. Ela também publica a cada push na `main` e cria links de prévia para outras branches. Nesse caso, você pode apagar o arquivo `.github/workflows/deploy.yml`.
+
+## Multiplayer online (próxima etapa, ainda não implementado)
+
+**Objetivo:** 4 jogadores, cada um controlando um boneco. Alguém cria uma sala com um código (ex.: `K7P2Q`) e manda para os amigos.
+
+**Modelo planejado (host autoritativo):** cada celular envia só o seu `PlayerCommand`. Um único lugar (o "host") roda as regras e a física da bola e envia o estado (`GameSnapshot`) cerca de 20 vezes por segundo. Os outros aparelhos suavizam (interpolam) esse estado e preveem o próprio movimento para não sentir atraso. Os tipos já estão em `src/net/Protocol.ts`.
+
+### Opções
+
+| | Supabase Realtime | Servidor WebSocket próprio | Colyseus |
+|---|---|---|---|
+| **O que é** | Serviço pronto de mensagens em tempo real (canais "broadcast" e "presence") | Um servidor Node.js simples com a biblioteca `ws` | Framework open source feito para jogos multiplayer, com salas e sincronização de estado |
+| **Quem é o host** | O celular de quem criou a sala | O servidor | O servidor |
+| **Prós** | Sem servidor para manter; fácil de começar; ainda dá banco de dados e login para ranking e perfis | Controle total; sem limite de mensagens; o servidor pode rodar a física (Havok funciona em Node) e evitar trapaça | Salas, código de sala, reconexão e sincronização de estado já prontos; servidor autoritativo; bem documentado |
+| **Contras** | Se o host cair ou tiver internet ruim, a partida sofre; limite de mensagens no plano grátis (um jogo em tempo real gasta muitas); latência um pouco maior (as mensagens passam pelo servidor deles) | Você escreve e mantém tudo (salas, reconexão, deploy); precisa de um servidor sempre ligado | Precisa hospedar um servidor (ou pagar a nuvem deles); mais uma tecnologia para aprender |
+| **Custo aproximado** | Grátis para testes; plano Pro a partir de ~US$ 25/mês | ~US$ 5–7/mês em Fly.io, Railway, Render ou uma VPS | Auto-hospedado: ~US$ 5–10/mês numa VPS; Colyseus Cloud tem planos pagos |
+
+*Preços aproximados: confira os valores atuais nos sites antes de decidir.*
+
+**Recomendação:** para 4 jogadores com física em tempo real, **Colyseus** é o melhor equilíbrio. O servidor é autoritativo (todos veem a mesma bola, sem trapaça), as salas com código já vêm prontas e o custo é baixo. O Supabase Realtime é uma boa forma de fazer um teste rápido sem servidor, aceitando que o celular de quem cria a sala é o "juiz".
+
+### O que já está preparado no código
+
+- `PlayerCommand`: a entrada de cada jogador é um objeto pequeno e serializável.
+- `MatchRules.snapshot()`, `Ball.snapshot()` e `PlayerState`: o estado do jogo em dados puros.
+- `src/net/Protocol.ts`: mensagens (`join`, `input`, `snapshot`…), interface `Transport` e gerador de código de sala.
+- Gerador aleatório com semente (`src/core/Random.ts`), para resultados reproduzíveis.
+- A IA produz os mesmos comandos que um jogador humano, então trocar um boneco da CPU por um amigo online é trocar a origem dos comandos.
