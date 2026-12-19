@@ -44,7 +44,7 @@ export const BODY_PARTS = {
 export type Difficulty = "facil" | "normal" | "dificil";
 
 export const AI_LEVELS: Record<Difficulty, { reaction: number; speed: number; error: number; miss: number }> = {
-  facil: { reaction: 0.45, speed: 0.78, error: 1.4, miss: 0.16 },
-  normal: { reaction: 0.28, speed: 0.9, error: 1.0, miss: 0.07 },
-  dificil: { reaction: 0.15, speed: 1.0, error: 0.6, miss: 0.02 },
+  facil: { reaction: 0.35, speed: 0.8, error: 1.4, miss: 0.18 },
+  normal: { reaction: 0.2, speed: 0.92, error: 1.0, miss: 0.08 },
+  dificil: { reaction: 0.1, speed: 1.0, error: 0.6, miss: 0.03 },
 };
