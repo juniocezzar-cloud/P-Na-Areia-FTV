@@ -1,0 +1,24 @@
+/**
+ * Entrada "crua" do dispositivo, em coordenadas de TELA.
+ * moveX: direita +, moveY: para cima (frente) +.
+ */
+export interface RawInput {
+  moveX: number;
+  moveY: number;
+  jump: boolean;
+  touch: boolean;
+  attack: boolean;
+  switchPlayer: boolean;
+  toggleCamera: boolean;
+}
+
+export interface InputSource {
+  /** Lê o estado atual. Botões são "apertou neste quadro". */
+  poll(out: RawInput): void;
+  setEnabled(on: boolean): void;
+  dispose(): void;
+}
+
+export const emptyRaw = (): RawInput => ({
+  moveX: 0, moveY: 0, jump: false, touch: false, attack: false, switchPlayer: false, toggleCamera: false,
+});

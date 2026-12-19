@@ -17,8 +17,8 @@ export const COURT = {
   postOffset: 0.6,
   lineWidth: 0.05,
   /** Área de areia ao redor da quadra. */
-  sandWidth: 40,
-  sandDepth: 30,
+  sandWidth: 80,
+  sandDepth: 60,
 } as const;
 
 /** Lado do time: -1 para o Time A (x < 0), +1 para o Time B (x > 0). */

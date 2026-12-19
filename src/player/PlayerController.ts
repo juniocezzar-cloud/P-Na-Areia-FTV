@@ -1,0 +1,74 @@
+import { COURT, teamSide } from "../config/court";
+import { PHYSICS, PLAYER } from "../config/gameplay";
+import type { PlayerCommand } from "./PlayerCommand";
+import type { PlayerState } from "./PlayerState";
+
+/**
+ * Movimento do jogador (cinemático, sem Havok): corrida, pulo e limites de quadra.
+ * Lógica pura: recebe estado + comando e atualiza o estado.
+ */
+export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, speedFactor = 1): void {
+  // Ações: guardam a intenção por um tempo curto (buffer), facilitando o tempo do toque.
+  if (s.cooldown > 0) s.cooldown -= dt;
+  if (s.pendingAction) {
+    s.pendingTime -= dt;
+    if (s.pendingTime <= 0) s.pendingAction = null;
+  }
+  if (cmd.attack) { s.pendingAction = "attack"; s.pendingTime = PLAYER.actionBuffer; }
+  else if (cmd.touch) { s.pendingAction = "touch"; s.pendingTime = PLAYER.actionBuffer; }
+
+  // Movimento horizontal com aceleração
+  let mx = cmd.moveX, mz = cmd.moveZ;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  if (s.locked) { mx = 0; mz = 0; }
+  const control = s.onGround ? 1 : 0.35;
+  const maxSpeed = PLAYER.runSpeed * speedFactor;
+  const tx = mx * maxSpeed, tz = mz * maxSpeed;
+  const k = Math.min(1, PLAYER.acceleration * control * dt / maxSpeed);
+  s.vx += (tx - s.vx) * k;
+  s.vz += (tz - s.vz) * k;
+
+  // Pulo
+  if (cmd.jump && s.onGround && !s.locked) {
+    s.vy = PLAYER.jumpVelocity;
+    s.onGround = false;
+  }
+  if (!s.onGround) s.vy -= PHYSICS.gravity * dt;
+
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+  s.z += s.vz * dt;
+  if (s.y <= 0) { s.y = 0; s.vy = 0; s.onGround = true; }
+
+  // Limites: não passa da rede e não vai longe demais da quadra
+  const side = teamSide(s.team);
+  const minX = side < 0 ? -(COURT.halfLength + PLAYER.outsideMargin) : PLAYER.netClearance;
+  const maxX = side < 0 ? -PLAYER.netClearance : COURT.halfLength + PLAYER.outsideMargin;
+  if (s.x < minX) { s.x = minX; s.vx = 0; }
+  if (s.x > maxX) { s.x = maxX; s.vx = 0; }
+  const maxZ = COURT.halfWidth + PLAYER.outsideMargin;
+  if (Math.abs(s.z) > maxZ) { s.z = Math.sign(s.z) * maxZ; s.vz = 0; }
+
+  // Direção do corpo acompanha o movimento
+  const speed = Math.hypot(s.vx, s.vz);
+  if (speed > 0.6) s.facing = Math.atan2(s.vx, s.vz);
+
+  // Animação (as de toque têm prioridade até acabarem)
+  s.animTime += dt;
+  const busy = s.anim.startsWith("touch_") || s.anim === "kick" || s.anim === "celebrate";
+  if (!busy || s.animTime > 0.45) {
+    const next = !s.onGround ? "jump" : speed > 0.8 ? "run" : "idle";
+    if (next !== s.anim) { s.anim = next; s.animTime = 0; }
+  }
+}
+
+/** Gira o corpo para olhar um ponto (ex.: a bola). */
+export function faceTowards(s: PlayerState, x: number, z: number): void {
+  s.facing = Math.atan2(x - s.x, z - s.z);
+}
+
+export function setAnim(s: PlayerState, anim: PlayerState["anim"]): void {
+  s.anim = anim;
+  s.animTime = 0;
+}

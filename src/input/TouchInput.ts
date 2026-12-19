@@ -1,0 +1,117 @@
+import type { InputSource, RawInput } from "./InputState";
+
+/**
+ * Controles touch: joystick virtual (aparece onde o polegar esquerdo encosta)
+ * e botões de ação à direita. Suporta vários dedos ao mesmo tempo.
+ */
+export class TouchInput implements InputSource {
+  readonly el: HTMLDivElement;
+  private zone: HTMLDivElement;
+  private base: HTMLDivElement;
+  private knob: HTMLDivElement;
+  private joyId: number | null = null;
+  private joyOrigin = { x: 0, y: 0 };
+  private joy = { x: 0, y: 0 };
+  private pressed = new Set<string>();
+  private readonly radius = 55;
+
+  constructor(parent: HTMLElement) {
+    this.el = document.createElement("div");
+    this.el.className = "touch";
+    this.el.innerHTML = `
+      <div class="joy-zone"><div class="joy-base hidden"><div class="joy-knob"></div></div></div>
+      <div class="action-pad">
+        <div class="abtn switch" data-a="switchPlayer">TROCAR</div>
+        <div class="abtn jump" data-a="jump">PULAR</div>
+        <div class="abtn attack" data-a="attack">ATAQUE</div>
+        <div class="abtn touch-btn" data-a="touch">TOQUE</div>
+      </div>`;
+    parent.appendChild(this.el);
+    this.zone = this.el.querySelector(".joy-zone")!;
+    this.base = this.el.querySelector(".joy-base")!;
+    this.knob = this.el.querySelector(".joy-knob")!;
+
+    this.zone.addEventListener("pointerdown", this.onJoyDown);
+    window.addEventListener("pointermove", this.onJoyMove, { passive: false });
+    window.addEventListener("pointerup", this.onJoyUp);
+    window.addEventListener("pointercancel", this.onJoyUp);
+
+    this.el.querySelectorAll<HTMLDivElement>(".abtn").forEach((b) => {
+      const action = b.dataset.a!;
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        this.pressed.add(action);
+        b.classList.add("pressed");
+        navigator.vibrate?.(8);
+      });
+      const release = () => b.classList.remove("pressed");
+      b.addEventListener("pointerup", release);
+      b.addEventListener("pointerleave", release);
+      b.addEventListener("pointercancel", release);
+    });
+  }
+
+  private onJoyDown = (e: PointerEvent) => {
+    if (this.joyId !== null) return;
+    e.preventDefault();
+    this.joyId = e.pointerId;
+    const r = this.zone.getBoundingClientRect();
+    this.joyOrigin = { x: e.clientX, y: e.clientY };
+    this.base.style.left = `${e.clientX - r.left}px`;
+    this.base.style.top = `${e.clientY - r.top}px`;
+    this.base.classList.remove("hidden");
+    this.updateKnob(e.clientX, e.clientY);
+  };
+
+  private onJoyMove = (e: PointerEvent) => {
+    if (e.pointerId !== this.joyId) return;
+    e.preventDefault();
+    this.updateKnob(e.clientX, e.clientY);
+  };
+
+  private onJoyUp = (e: PointerEvent) => {
+    if (e.pointerId !== this.joyId) return;
+    this.joyId = null;
+    this.joy = { x: 0, y: 0 };
+    this.base.classList.add("hidden");
+    this.knob.style.transform = "translate(-50%, -50%)";
+  };
+
+  private updateKnob(cx: number, cy: number) {
+    let dx = cx - this.joyOrigin.x, dy = cy - this.joyOrigin.y;
+    const len = Math.hypot(dx, dy);
+    if (len > this.radius) { dx *= this.radius / len; dy *= this.radius / len; }
+    this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    const nx = dx / this.radius, ny = -dy / this.radius;
+    const mag = Math.hypot(nx, ny);
+    // Zona morta pequena e resposta suave
+    if (mag < 0.15) this.joy = { x: 0, y: 0 };
+    else {
+      const k = Math.min(1, (mag - 0.15) / 0.75) / mag;
+      this.joy = { x: nx * k, y: ny * k };
+    }
+  }
+
+  poll(out: RawInput): void {
+    if (this.joy.x || this.joy.y) { out.moveX = this.joy.x; out.moveY = this.joy.y; }
+    out.jump ||= this.pressed.has("jump");
+    out.touch ||= this.pressed.has("touch");
+    out.attack ||= this.pressed.has("attack");
+    out.switchPlayer ||= this.pressed.has("switchPlayer");
+    this.pressed.clear();
+  }
+
+  setEnabled(on: boolean): void {
+    this.el.classList.toggle("hidden", !on);
+    if (!on) { this.joyId = null; this.joy = { x: 0, y: 0 }; this.base.classList.add("hidden"); }
+  }
+
+  dispose(): void {
+    window.removeEventListener("pointermove", this.onJoyMove);
+    window.removeEventListener("pointerup", this.onJoyUp);
+    window.removeEventListener("pointercancel", this.onJoyUp);
+    this.el.remove();
+  }
+}
+
+export const isTouchDevice = (): boolean => "ontouchstart" in window || navigator.maxTouchPoints > 0;

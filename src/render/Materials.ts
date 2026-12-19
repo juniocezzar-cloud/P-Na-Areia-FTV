@@ -61,8 +61,8 @@ export function createNetTexture(scene: Scene): DynamicTexture {
   const tex = new DynamicTexture("netTex", { width: size, height: size }, scene, true);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
   ctx.clearRect(0, 0, size, size);
-  ctx.strokeStyle = "rgba(20,20,20,0.95)";
-  ctx.lineWidth = 10;
+  ctx.strokeStyle = "rgba(25,25,25,1)";
+  ctx.lineWidth = 16;
   ctx.strokeRect(0, 0, size, size);
   tex.update();
   tex.hasAlpha = true;

@@ -40,7 +40,7 @@ export class Court {
 
     // Mar ao fundo (só visual)
     const sea = MeshBuilder.CreateGround("sea", { width: 400, height: 200 }, scene);
-    sea.position.set(0, -0.05, 115);
+    sea.position.set(0, -0.05, 130);
     sea.material = createPbr(scene, "seaMat", { color: new Color3(0.1, 0.45, 0.62), roughness: 0.25 });
     sea.parent = this.root;
 
@@ -77,8 +77,7 @@ export class Court {
     netTex.vScale = band / 0.1;
     const netMat = createPbr(scene, "netMat", { color: Color3.White(), roughness: 0.9, albedoTexture: netTex });
     netMat.useAlphaFromAlbedoTexture = true;
-    netMat.transparencyMode = 1; // ALPHATEST: barato e sem problemas de ordenação
-    netMat.alphaCutOff = 0.4;
+    netMat.transparencyMode = 2; // ALPHABLEND: a malha fina continua visível de longe
     netMat.backFaceCulling = false;
     const net = MeshBuilder.CreatePlane("net", { width: COURT.netWidth, height: band, sideOrientation: Mesh.DOUBLESIDE }, scene);
     net.rotation.y = Math.PI / 2;
@@ -105,7 +104,7 @@ export class Court {
     }
 
     // Postes
-    const postMat = createPbr(scene, "postMat", { color: new Color3(0.75, 0.75, 0.78), roughness: 0.35, metallic: 0.8 });
+    const postMat = createPbr(scene, "postMat", { color: new Color3(0.8, 0.8, 0.82), roughness: 0.4, metallic: 0.1 });
     for (const z of [-(COURT.halfWidth + COURT.postOffset), COURT.halfWidth + COURT.postOffset]) {
       const p = MeshBuilder.CreateCylinder("post", { diameter: 0.1, height: COURT.postHeight }, scene);
       p.position.set(0, COURT.postHeight / 2, z);
