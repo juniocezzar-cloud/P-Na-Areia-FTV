@@ -27,7 +27,7 @@ export class CapsulePlayerView implements PlayerView {
   private shirtMat: ReturnType<typeof createPbr>;
   private shortsMat: ReturnType<typeof createPbr>;
 
-  setColors(shirt: Color3, shorts: Color3): void {
+  setColors(shirt: Color3, shorts: Color3, _look?: unknown): void {
     this.shirtMat.albedoColor = shirt.clone();
     this.shortsMat.albedoColor = shorts.clone();
   }

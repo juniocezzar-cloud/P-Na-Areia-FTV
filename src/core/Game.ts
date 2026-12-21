@@ -30,7 +30,7 @@ import { enterFullscreenLandscape } from "../ui/Overlays";
 import { enableHavok } from "./Physics";
 import type { QualityProfile } from "./Quality";
 import { createRng } from "./Random";
-import { UNIFORMS, type ControlMode, type UniformId } from "../config/settings";
+import { UNIFORMS, uniformOf, type ControlMode, type UniformId } from "../config/settings";
 import { TEAM_COLORS } from "../render/Markers";
 import type { SoundSystem } from "../audio/Sound";
 
@@ -218,14 +218,15 @@ export class Game {
   setUniforms(mine: UniformId, opp: UniformId): void {
     const ids = [mine, opp] as const;
     this.players.forEach((p, i) => {
-      const u = UNIFORMS[ids[p.team]];
-      this.views[i].setColors(Color3.FromHexString(u.shirt), Color3.FromHexString(u.shorts));
+      const u = uniformOf(ids[p.team]);
+      this.views[i].setColors(Color3.FromHexString(u.shirt), Color3.FromHexString(u.shorts),
+        { trim: u.trim ? Color3.FromHexString(u.trim) : undefined, kit: u.kit });
     });
     ids.forEach((id, t) => TEAM_COLORS[t].copyFrom(Color3.FromHexString(UNIFORMS[id].hud)));
     this.hud.setTeams(UNIFORMS[mine].hud, UNIFORMS[opp].hud);
     this.uniformLabels = [UNIFORMS[mine].label, UNIFORMS[opp].label];
   }
-  private uniformLabels: [string, string] = ["Laranja", "Azul"];
+  private uniformLabels: [string, string] = ["Marinho e Ouro", "Vinho Raio"];
 
   /** Placar com "Você × CPU" ou, no modo assistir, com as cores das duplas. */
   private updateNames(): void {

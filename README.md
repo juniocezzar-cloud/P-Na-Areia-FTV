@@ -178,6 +178,10 @@ Os jogadores vêm de `public/assets/models/jogador.glb`: o esqueleto e as anima�
 - remove o deslocamento embutido (ex.: a corrida anda 3,8 m sozinha), porque quem move o boneco é o jogo;
 - monta um corpo "híbrido": rosto, braços e camisa realistas do personagem Ch01 (de `Ch01.fbx`, com textura de pele e normal map reduzidas para 1024 px) sobre o short, as pernas e os pés do Beta (de `Soccer_Header_1.fbx`). O Ch01 tem proporções um pouco diferentes, então o script encaixa o esqueleto dele no do Beta antes de juntar. A pele das pernas recebe o tom médio dos braços. O jogo pinta a camisa (por cima da textura) e o short com as cores de cada dupla;
 - passe `beta` ou `manequim` como 4º argumento para gerar os corpos antigos.
+
+### Uniformes estampados
+
+Além das cores lisas, há quatro uniformes estampados (Marinho e Ouro, Vinho Raio, Marinho Topo e Azul Onda), escolhidos em **Opções**. As estampas são texturas em `public/assets/uniformes/` (`<nome>_camisa.jpg` e `<nome>_short.jpg`), geradas por `python3 tools/uniformes/gerar_uniformes.py`. A camiseta e o short têm uma segunda camada de UV ("kit") criada pelo script do Blender: frente e costas em projeção plana (o logo fica reto no peito) e as mangas em volta do braço. O mapa do atlas está descrito no topo dos dois scripts. Para um uniforme novo: crie a função no gerador e acrescente a entrada em `UNIFORMS` (`src/config/settings.ts`) com `kit`, `trim` (gola e barra da manga) e `hud` (cor no placar).
 - com o argumento `manequim` no fim do comando, usa o boneco antigo de elipsoides.
 
 Para gerar de novo (por exemplo, com novas animações ou o personagem definitivo):

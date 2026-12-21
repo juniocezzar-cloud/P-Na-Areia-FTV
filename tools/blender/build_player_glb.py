@@ -229,17 +229,95 @@ def build_mannequin():
 def ensure_mode_object():
     if bpy.context.object and bpy.context.object.mode != "OBJECT": bpy.ops.object.mode_set(mode="OBJECT")
 
+# Atlas dos uniformes (UV "kit"), o mesmo usado por tools/uniformes/gerar_uniformes.py:
+#   camisa: frente u 0-0.5 e costas u 0.5-1 (v 0.3-1, x -0.26..0.26, z 0.86..1.56); mangas v 0-0.28
+#   short: frente u 0-0.5 e costas u 0.5-1 (x -0.24..0.24, z SHORT_Z)
+SHIRT_X, SHIRT_Z = 0.26, (0.86, 1.56)
+SHORT_X = 0.24
+
+def ensure_uv(o, base_from=None):
+    """Deixa a malha com duas camadas de UV na ordem fixa: map1 (texturas do Ch01) e kit (uniforme)."""
+    uvs = o.data.uv_layers
+    if len(uvs) == 0: uvs.new(name="map1")
+    uvs[0].name = "map1"
+    while len(uvs) > 1: uvs.remove(uvs[1])
+    uvs.new(name="kit")
+    uvs[0].active_render = True
+    return uvs["kit"]
+
+def project_kit(o, kind, faces=None, zr=None):
+    """UV do uniforme: projeção plana de frente/costas; mangas em volta do braço."""
+    import math
+    kit = o.data.uv_layers["kit"].data
+    mw = o.matrix_world; rot = mw.to_3x3()
+    for poly in o.data.polygons:
+        if faces is not None and poly.index not in faces: continue
+        n = (rot @ poly.normal); c = mw @ poly.center
+        pts = [mw @ o.data.vertices[o.data.loops[li].vertex_index].co for li in poly.loop_indices]
+        if kind == "camisa" and abs(c.x) > 0.21:
+            side = 0.0 if c.x > 0 else 0.5
+            fr = [((math.atan2(p.z - 1.42, p.y - 0.03) / (2 * math.pi)) % 1.0) for p in pts]
+            if max(fr) - min(fr) > 0.5: fr = [f + 1 if f < 0.5 else f for f in fr]
+            for li, p, f in zip(poly.loop_indices, pts, fr):
+                kit[li].uv = (side + 0.5 * f, 0.28 * min(1, max(0, (abs(p.x) - 0.2) / 0.32)))
+            continue
+        hx = SHIRT_X if kind == "camisa" else SHORT_X
+        z0, z1 = SHIRT_Z if kind == "camisa" else zr
+        v0 = 0.3 if kind == "camisa" else 0.0
+        front = n.y < 0
+        for li, p in zip(poly.loop_indices, pts):
+            fx = (p.x + hx) / (2 * hx) if front else (hx - p.x) / (2 * hx)
+            fx = min(1, max(0, fx))
+            fz = min(1, max(0, (p.z - z0) / (z1 - z0)))
+            kit[li].uv = ((0 if front else 0.5) + 0.5 * fx, v0 + (1 - v0) * fz)
+
+def attach(o):
+    """Prende a malha ao esqueleto principal (pose de repouso igual)."""
+    w = o.matrix_world.copy(); o.parent = arm; o.matrix_world = w
+    for mod in list(o.modifiers): o.modifiers.remove(mod)
+    mod = o.modifiers.new("Armature", "ARMATURE"); mod.object = arm
+
+def decimate(o, ratio):
+    for x in bpy.context.selected_objects: x.select_set(False)
+    bpy.context.view_layer.objects.active = o; o.select_set(True)
+    dec = o.modifiers.new("Reduz", "DECIMATE"); dec.ratio = ratio
+    bpy.ops.object.modifier_move_to_index(modifier="Reduz", index=0)
+    bpy.ops.object.modifier_apply(modifier="Reduz")
+
+def cut(o, pred):
+    bm = bmesh.new(); bm.from_mesh(o.data); mw = o.matrix_world
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if pred(mw @ f.calc_center_median())], context="FACES")
+    bm.to_mesh(o.data); bm.free()
+
+def mark_trim(o, trim_index, skip):
+    """Acabamento (gola, cava, barra da manga): as faces da borda recebem o material de acabamento."""
+    bm = bmesh.new(); bm.from_mesh(o.data); mw = o.matrix_world
+    edge_verts = {v for e in bm.edges if e.is_boundary for v in e.verts}
+    ring = {f for v in edge_verts for f in v.link_faces}
+    for f in ring:
+        if not skip(mw @ f.calc_center_median()): f.material_index = trim_index
+    bm.to_mesh(o.data); bm.free()
+
+def flat_mat(name, col, rough):
+    m = bpy.data.materials.new(name); m.use_nodes = True; m.diffuse_color = col
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = col; b.inputs["Roughness"].default_value = rough
+    return m
+
 def build_hybrid():
-    """Parte de cima realista (Ch01: rosto, pele e camisa com textura) + pernas e short do Beta."""
+    """Parte de cima realista (Ch01: rosto e braços com textura) + pernas e short do Beta.
+    Camiseta em malha separada, com UV próprio para as estampas dos uniformes."""
     import numpy as np
     legs = build_beta()
-    # --- Beta: fica só com short, pernas e pés ---
-    me = legs.data
-    bm = bmesh.new(); bm.from_mesh(me)
     hips_z = (arm.matrix_world @ arm.data.bones[P + "Hips"].head_local).z
-    mw = legs.matrix_world
+    # Beta: fica só com short, pernas e pés
+    me = legs.data
+    bm = bmesh.new(); bm.from_mesh(me); mw = legs.matrix_world
     kill = [f for f in bm.faces if f.material_index == 1 or (f.material_index == 0 and (mw @ f.calc_center_median()).z > hips_z - 0.1)]
     bmesh.ops.delete(bm, geom=kill, context="FACES")
+    # bermuda até o joelho (como nos uniformes de futevôlei); cobre a articulação arredondada do Beta
+    for f in bm.faces:
+        if f.material_index == 0 and (mw @ f.calc_center_median()).z > 0.5: f.material_index = 2
     bm.to_mesh(me); bm.free()
 
     # --- Ch01 ---
@@ -284,20 +362,18 @@ def build_hybrid():
                 bpy.ops.object.modifier_apply(modifier=mod.name)
         w = o.matrix_world.copy(); o.parent = None; o.matrix_world = w
         for g in o.vertex_groups: g.name = g.name.replace(pre2, P)
-    # corpo do Ch01: sem os pedaços de perna/pé que sobram sob a calça
     body = keep["skin"]
-    bm = bmesh.new(); bm.from_mesh(body.data)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if (body.matrix_world @ v.co).z < 0.6], context="VERTS")
-    bm.to_mesh(body.data); bm.free()
+    cut(body, lambda c: c.z < 0.6)  # pedaços de perna/pé que sobram sob a calça
 
-    # --- materiais: textura reduzida; camisa recebe a cor do time por cima da textura ---
+    # --- texturas do Ch01 (pele) reduzidas ---
     src_mat = body.data.materials[0]
     imgs = [n.image for n in src_mat.node_tree.nodes if n.type == "TEX_IMAGE"]
     diff = next(i for i in imgs if "Diffuse" in i.filepath)
     norm = next(i for i in imgs if "Normal" in i.filepath)
     for im in (diff, norm):
         im.scale(TEX_SIZE, TEX_SIZE)
-    # tom de pele médio, para as pernas do Beta combinarem com os braços
+    norm.colorspace_settings.name = "Non-Color"
+    # tom de pele médio, para as pernas e os ombros do Beta combinarem com os braços
     px = np.empty(TEX_SIZE * TEX_SIZE * 4, dtype=np.float32); diff.pixels.foreach_get(px)
     px = px.reshape(TEX_SIZE, TEX_SIZE, 4)
     uv = body.data.uv_layers.active.data
@@ -309,35 +385,67 @@ def build_hybrid():
             samp.append(px[int((v % 1) * (TEX_SIZE - 1)), int((u % 1) * (TEX_SIZE - 1)), :3])
     skin_rgb = np.mean(samp, axis=0) if samp else np.array([0.6, 0.42, 0.3])
     print("PELE", skin_rgb, len(samp))
-    def tex_mat(name, rough):
+    def tex_mat(name, rough, with_diffuse):
         m = bpy.data.materials.new(name); m.use_nodes = True
         nt = m.node_tree; bsdf = nt.nodes.get("Principled BSDF")
-        ti = nt.nodes.new("ShaderNodeTexImage"); ti.image = diff
-        nt.links.new(ti.outputs["Color"], bsdf.inputs["Base Color"])
-        tn = nt.nodes.new("ShaderNodeTexImage"); tn.image = norm; tn.image.colorspace_settings.name = "Non-Color"
+        if with_diffuse:
+            ti = nt.nodes.new("ShaderNodeTexImage"); ti.image = diff
+            nt.links.new(ti.outputs["Color"], bsdf.inputs["Base Color"])
+        else:
+            bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1)
+        tn = nt.nodes.new("ShaderNodeTexImage"); tn.image = norm
         nm = nt.nodes.new("ShaderNodeNormalMap")
         nt.links.new(tn.outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
         bsdf.inputs["Roughness"].default_value = rough
         return m
-    body.data.materials.clear(); body.data.materials.append(tex_mat("skin_tex", 0.6))
-    keep["shirt"].data.materials.clear(); keep["shirt"].data.materials.append(tex_mat("shirt_tex", 0.85))
-    sk = legs.data.materials[0]
     lin = lambda c: ((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92  # textura sRGB -> cor linear
-    col = (lin(float(skin_rgb[0])), lin(float(skin_rgb[1])), lin(float(skin_rgb[2])), 1)
-    sk.diffuse_color = col; sk.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = col
+    skin_col = (lin(float(skin_rgb[0])), lin(float(skin_rgb[1])), lin(float(skin_rgb[2])), 1)
+    sk = legs.data.materials[0]
+    sk.diffuse_color = skin_col; sk.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = skin_col
+
+    # --- camisas: camiseta (gola redonda) e regata (sem mangas, cava funda) ---
+    shirt = keep["shirt"]
+    tee = shirt; tee.name = "Camiseta"
+    # achata a gola polo contra o pescoço: vira uma gola baixa, como a das camisas de futevôlei
+    imw = tee.matrix_world.inverted(); twm = tee.matrix_world
+    neck_y = (arm.matrix_world @ arm.data.bones[P + "Neck"].head_local).y
+    for v in tee.data.vertices:
+        w = twm @ v.co
+        if abs(w.x) < 0.13 and w.z > 1.45:
+            k = min(1.0, (w.z - 1.45) / 0.09)
+            w.z = 1.45 + (w.z - 1.45) * 0.35
+            w.x *= 1 - 0.12 * k; w.y = neck_y + (w.y - neck_y) * (1 - 0.12 * k)
+            v.co = imw @ w
+    shirt_mat = tex_mat("shirt_kit", 0.85, False)
+    shirt_mat.use_backface_culling = False  # pela gola e pelas mangas aparece o avesso do tecido
+    trim = flat_mat("trim", (0.9, 0.7, 0.2, 1), 0.7)
+    tee.data.materials.clear(); tee.data.materials.append(shirt_mat); tee.data.materials.append(trim)
+    for p in tee.data.polygons: p.material_index = 0
+    mark_trim(tee, 1, lambda c: c.z < 1.05)  # barra da manga; a barra de baixo fica sem acabamento
+    # gola polo inteira na cor de acabamento
+    collar = lambda c: abs(c.x) < 0.12 and c.z > 1.465
+    for p in tee.data.polygons:
+        if collar(tee.matrix_world @ p.center): p.material_index = 1
+    body.data.materials.clear(); body.data.materials.append(tex_mat("skin_tex", 0.6, True))
+
     # leveza no celular
-    for o in keep.values():
-        dec = o.modifiers.new("Reduz", "DECIMATE"); dec.ratio = 0.55
-        bpy.context.view_layer.objects.active = o
-        bpy.ops.object.modifier_move_to_index(modifier="Reduz", index=0)
-        bpy.ops.object.modifier_apply(modifier="Reduz")
-    # tudo numa malha só, presa ao esqueleto principal
+    for o in (body, tee): decimate(o, 0.55)
+    # UV dos uniformes
+    for o in (legs, body, tee): ensure_uv(o)
+    shorts_faces = {p.index for p in legs.data.polygons if p.material_index == 2}
+    zs = [(legs.matrix_world @ legs.data.vertices[v].co).z for p in legs.data.polygons if p.index in shorts_faces for v in p.vertices]
+    short_z = (min(zs), max(zs)); meta["_short_z"] = short_z
+    print("SHORT_Z", short_z)
+    project_kit(legs, "short", shorts_faces, short_z)
+    project_kit(tee, "camisa")
+    # corpo: Beta (pernas e short) + Ch01 (cabeça e braços) numa malha; camiseta separada
     for x in bpy.context.selected_objects: x.select_set(False)
-    for o in (legs, body, keep["shirt"]): o.select_set(True)
+    for mod in list(body.modifiers): body.modifiers.remove(mod)
+    legs.select_set(True); body.select_set(True)
     bpy.context.view_layer.objects.active = legs
-    for o in (body, keep["shirt"]):
-        for mod in list(o.modifiers): o.modifiers.remove(mod)
     bpy.ops.object.join()
+    legs.name = "Corpo"
+    attach(tee)
     bpy.data.objects.remove(a2, do_unlink=True)
     return legs
 
@@ -345,6 +453,7 @@ body = build_hybrid() if BODY == "hibrido" else build_beta() if BODY == "beta" e
 me = body.data
 bpy.context.view_layer.update()
 zs = [(body.matrix_world @ v.co).z for v in me.vertices]
+print("MALHAS", [(o.name, len(o.data.vertices)) for o in bpy.data.objects if o.type == "MESH"])
 print("VERTICES", len(me.vertices), "ALTURA", round(max(zs) - min(zs), 3), "MIN", round(min(zs), 3))
 
 bpy.ops.export_scene.gltf(

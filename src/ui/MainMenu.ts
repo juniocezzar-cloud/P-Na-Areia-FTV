@@ -1,4 +1,4 @@
-import { UNIFORMS, type GameSettings, type UniformId } from "../config/settings";
+import { UNIFORMS, uniformSwatch, type GameSettings, type UniformId } from "../config/settings";
 import type { QualityChoice } from "../core/Quality";
 import type { TimeOfDay } from "../render/Lighting";
 
@@ -78,7 +78,7 @@ export class OptionsScreen {
     this.el = document.createElement("div");
     this.el.className = "screen options hidden";
     const uni = (k: string): Choice[] =>
-      (Object.keys(UNIFORMS) as UniformId[]).map((id) => ({ k, v: id, label: UNIFORMS[id].label, swatch: UNIFORMS[id].shirt }));
+      (Object.keys(UNIFORMS) as UniformId[]).map((id) => ({ k, v: id, label: UNIFORMS[id].label, swatch: uniformSwatch(id) }));
     const sections: Array<[string, Choice[]]> = [
       ["Pontos por set", [{ k: "target", v: "12", label: "12 pontos" }, { k: "target", v: "18", label: "18 pontos (oficial)" }]],
       ["Sets por partida", [{ k: "sets", v: "1", label: "1 set" }, { k: "sets", v: "3", label: "Melhor de 3" }]],

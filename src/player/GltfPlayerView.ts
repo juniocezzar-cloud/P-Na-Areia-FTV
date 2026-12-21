@@ -10,7 +10,21 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Lighting } from "../render/Lighting";
 import type { PlayerAnim, PlayerState } from "./PlayerState";
-import type { PlayerView } from "./PlayerView";
+import type { PlayerView, UniformLook } from "./PlayerView";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+
+/** Estampas dos uniformes: carregadas uma vez e compartilhadas por todos os jogadores. */
+const kitTextures = new Map<string, Texture>();
+function kitTexture(scene: Scene, kit: string, part: "camisa" | "short"): Texture {
+  const key = `${kit}_${part}`;
+  let t = kitTextures.get(key);
+  if (!t || t.getScene() !== scene) {
+    t = new Texture(`assets/uniformes/${key}.jpg`, scene, false, false);  // UV do glTF: sem inverter
+    t.coordinatesIndex = 1;  // segunda camada de UV ("kit")
+    kitTextures.set(key, t);
+  }
+  return t;
+}
 
 const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new Vector3(0, 0, 1);
 
@@ -92,13 +106,24 @@ export class GltfPlayerView implements PlayerView {
 
   private shirtMats: PBRMaterial[] = [];
   private shortsMats: PBRMaterial[] = [];
+  private trimMats: PBRMaterial[] = [];
+  private scene: Scene;
 
-  setColors(shirt: Color3, shorts: Color3): void {
-    for (const m of this.shirtMats) m.albedoColor = shirt.clone();
-    for (const m of this.shortsMats) m.albedoColor = shorts.clone();
+  setColors(shirt: Color3, shorts: Color3, look: UniformLook = {}): void {
+    const white = Color3.White();
+    for (const m of this.shirtMats) {
+      m.albedoTexture = look.kit ? kitTexture(this.scene, look.kit, "camisa") : null;
+      m.albedoColor = look.kit ? white : shirt.clone();
+    }
+    for (const m of this.shortsMats) {
+      m.albedoTexture = look.kit ? kitTexture(this.scene, look.kit, "short") : null;
+      m.albedoColor = look.kit ? white : shorts.clone();
+    }
+    for (const m of this.trimMats) m.albedoColor = (look.trim ?? shorts).clone();
   }
 
   constructor(scene: Scene, lighting: Lighting, container: AssetContainer, shirt: Color3, shorts: Color3, name: string) {
+    this.scene = scene;
     this.root = new TransformNode(`player_${name}`, scene);
     const entries = container.instantiateModelsToScene((n) => `${name}_${n}`, true);
     const model = entries.rootNodes[0] as TransformNode;
@@ -114,6 +139,7 @@ export class GltfPlayerView implements PlayerView {
         if (!(mm instanceof PBRMaterial)) return;
         if (mm.name.includes("shirt")) this.shirtMats.push(mm);
         if (mm.name.includes("shorts")) this.shortsMats.push(mm);
+        if (mm.name.includes("trim")) this.trimMats.push(mm);
       };
       if (mat && "subMaterials" in mat) (mat as { subMaterials: (typeof mat)[] }).subMaterials.forEach(recolor);
       else recolor(mat);
