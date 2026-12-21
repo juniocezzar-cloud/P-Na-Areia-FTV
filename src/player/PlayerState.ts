@@ -1,7 +1,7 @@
 import type { TeamId } from "../config/court";
 
 export type BodyPart = "pe" | "coxa" | "peito" | "cabeca";
-export type PlayerAnim = "idle" | "run" | "run_back" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "serve" | "shark" | "celebrate";
+export type PlayerAnim = "idle" | "ready" | "run" | "run_back" | "strafe_l" | "strafe_r" | "turn_l" | "turn_r" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "serve" | "shark" | "celebrate";
 /** Ação pedida pelo jogador: toque/passe, ataque forte ou pingo (bola curta e colocada). */
 export type PlayerAction = "touch" | "attack" | "pingo";
 
@@ -35,6 +35,8 @@ export interface PlayerState {
   animContactY: number;
   /** Travado (ex.: sacador antes do saque). */
   locked: boolean;
+  /** Bola em jogo: parado, fica na base de espera (joelhos flexionados) em vez da pose relaxada. */
+  ready: boolean;
 }
 
 export function createPlayerState(id: number, team: TeamId, slot: 0 | 1, name: string): PlayerState {
@@ -43,6 +45,6 @@ export function createPlayerState(id: number, team: TeamId, slot: 0 | 1, name: s
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
     facing: team === 0 ? 0 : Math.PI, targetFacing: team === 0 ? 0 : Math.PI,
     onGround: true, pendingAction: null, pendingTime: 0, pressAge: 0, reachTime: 0, cooldown: 0,
-    anim: "idle", animTime: 0, animLead: 0, animContactY: 0, locked: false,
+    anim: "idle", animTime: 0, animLead: 0, animContactY: 0, locked: false, ready: false,
   };
 }

@@ -3,7 +3,7 @@ Monta o jogador.glb: esqueleto Mixamo + manequim articulado + animações (sem d
 Uso: python build_player_glb.py -- <pasta_dos_fbx> <saida.glb> <saida_meta.json> [beta|manequim]
 """
 import bpy, bmesh, sys, os, glob, json, math
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, Quaternion
 
 args = sys.argv[sys.argv.index('--')+1:]
 SRC, OUT, META = args[:3]
@@ -23,6 +23,9 @@ FILES = {
     "Kneeing_Soccerball": "ThighTouch", "Receive": "ChestTouch",
     "Flying_Bicycle_Kick": "SharkAttack", "Victory": "Celebrate",
     "Soccer_Penalty_Kick": "Kick", "Jumping_Down": "Jump", "Soccer_Pass": "Pass",
+    # deslocamento e base de espera
+    "Goalkeeper_Idle": "Ready", "Left_Strafe": "StrafeL", "Right_Strafe": "StrafeR",
+    "Left_Turn": "TurnL", "Right_Turn": "TurnR",
 }
 
 def find(name):
@@ -52,6 +55,23 @@ def hips_height_curve(act):
     for fc in fcurves(act):
         if fc.data_path == f'pose.bones["{P}Hips"].location' and fc.array_index == 1: return fc
 idle_h = hips_height_curve(base_action).keyframe_points[0].co[1]
+
+def strip_yaw(act):
+    """Tira o giro do quadril em torno da vertical (eixo Y local): no jogo quem gira é o boneco inteiro;
+    a animação fica só com os passinhos do giro."""
+    rc = {fc.array_index: fc for fc in fcurves(act) if fc.data_path == f'pose.bones["{P}Hips"].rotation_quaternion'}
+    assert len(rc) == 4 and len({len(rc[i].keyframe_points) for i in range(4)}) == 1, "quadril sem quaternion"
+    def twist(q):
+        t = Quaternion((q.w, 0.0, q.y, 0.0)); t.normalize(); return t
+    get = lambda k: Quaternion([rc[i].keyframe_points[k].co[1] for i in range(4)])
+    t0 = twist(get(0))
+    for k in range(len(rc[0].keyframe_points)):
+        q = get(k)
+        q2 = t0 @ twist(q).inverted() @ q
+        if q2.dot(q) < 0: q2.negate()
+        for i in range(4):
+            kp = rc[i].keyframe_points[k]
+            kp.co[1] = q2[i]; kp.handle_left[1] = q2[i]; kp.handle_right[1] = q2[i]
 for src_name, anim in FILES.items():
     if src_name == "Idle":
         act = base_action
@@ -72,6 +92,7 @@ for src_name, anim in FILES.items():
             v0 = fc.keyframe_points[0].co[1]
             for k in fc.keyframe_points:
                 k.co[1] = v0; k.handle_left[1] = v0; k.handle_right[1] = v0
+    if anim in ("TurnL", "TurnR"): strip_yaw(act)
     # Animações baixadas com outro personagem (altura diferente): alinha a altura do quadril à do Idle.
     if anim in ("Pass",):
         fc = hips_height_curve(act); d = idle_h - fc.keyframe_points[0].co[1]

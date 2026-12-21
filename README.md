@@ -200,7 +200,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
+O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Com a bola em jogo, o jogador parado fica na base de espera (Goalkeeper Idle), anda de lado de frente para a rede (Left/Right Strafe) e gira no lugar com passinhos (Left/Right Turn, sem a rotação do quadril: quem gira é o jogo). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
 
 ### Arena
 

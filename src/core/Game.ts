@@ -345,6 +345,9 @@ export class Game {
       ai.update(dt, this.players, ai.team === 0 && !this.autoplay ? this.controlledId : null, ball, bv, this.rules, this.players, this.commands);
     }
 
+    // Bola em jogo (ou esperando o saque adversário): base de espera.
+    const ph = this.rules.phase, st = this.rules.servingTeam;
+    for (const p of this.players) p.ready = ph === "jogo" || (ph === "saque" && !(p.team === st && p.slot === this.rules.server[st]));
     for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt, 1, this.ball.position);
 
     if (this.rules.phase !== "saque" && this.serveMeter !== null) { this.serveMeter = null; this.hud.servePower(null); }

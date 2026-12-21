@@ -121,7 +121,9 @@ export class CapsulePlayerView implements PlayerView {
     let legL = 0, legR = 0, lean = 0, headTilt = 0;
     switch (s.anim) {
       case "run":
-      case "run_back": {
+      case "run_back":
+      case "strafe_l":
+      case "strafe_r": {
         const speed = Math.hypot(s.vx, s.vz);
         this.runPhase += dt * (6 + speed * 1.6);
         legL = Math.sin(this.runPhase) * 0.7;

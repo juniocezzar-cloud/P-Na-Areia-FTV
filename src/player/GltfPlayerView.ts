@@ -70,8 +70,14 @@ interface Clip {
 }
 const CLIPS: Record<PlayerAnim, Clip> = {
   idle: { group: "Idle", loop: true, speed: 1 },
+  ready: { group: "Ready", loop: true, speed: 1 },
   run: { group: "Run", loop: true, speed: 1 },
   run_back: { group: "RunBack", loop: true, speed: 1 },
+  strafe_l: { group: "StrafeL", loop: true, speed: 1 },
+  strafe_r: { group: "StrafeR", loop: true, speed: 1 },
+  // giro parado: só os passos (o arquivo vem sem a rotação; quem gira é o jogo)
+  turn_l: { group: "TurnL", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
+  turn_r: { group: "TurnR", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
   // Pulo neutro (braços para cima, pernas soltas), do impulso até a aterrissagem.
   jump: { group: "Jump", from: 0.45, to: 1.4, loop: false, speed: 1 },
   // Cabeceio parado: cabeça vai na bola em ~0,55 s.
@@ -89,6 +95,8 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
+const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle" };
+
 const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false, speed: 1.2, contact: 0.95 };
 
 /**
@@ -114,6 +122,7 @@ const POSES: Partial<Record<PlayerAnim, PoseLayer>> = {
 /** Velocidade (m/s) em que a corrida original do Mixamo foi gravada. */
 const RUN_SPEED = 6;
 const RUN_BACK_SPEED = 3.2;
+const STRAFE_SPEED = 4.4;
 
 export class GltfPlayerView implements PlayerView {
   readonly root: TransformNode;
@@ -236,15 +245,16 @@ export class GltfPlayerView implements PlayerView {
     if (s.anim !== this.currentAnim || s.animTime < this.lastAnimTime) this.play(s.anim, s.animLead, s.animContactY);
     this.lastAnimTime = s.animTime;
     // Corrida acompanha a velocidade real do boneco.
-    if (this.current && (s.anim === "run" || s.anim === "run_back")) {
-      const speed = Math.hypot(s.vx, s.vz);
-      this.current.speedRatio = Math.max(0.5, speed / (s.anim === "run" ? RUN_SPEED : RUN_BACK_SPEED));
-    }
+    const ref = s.anim === "run" ? RUN_SPEED : s.anim === "run_back" ? RUN_BACK_SPEED : s.anim === "strafe_l" || s.anim === "strafe_r" ? STRAFE_SPEED : 0;
+    if (this.current && ref > 0) this.current.speedRatio = Math.max(0.55, Math.hypot(s.vx, s.vz) / ref);
     if (this.ring.isVisible) this.ring.rotation.y += 0.03;
   }
 
   private play(anim: PlayerAnim, lead = 0, contactY = 0): void {
-    const clip = anim === "touch_cabeca" && this.currentAnim === "jump" ? AIR_HEADER : CLIPS[anim];
+    let clip = anim === "touch_cabeca" && this.currentAnim === "jump" ? AIR_HEADER : CLIPS[anim];
+    // Arquivo antigo (sem as animações novas, ex.: cache): usa a mais parecida.
+    const alt = FALLBACK[anim];
+    if (!this.groups.has(clip.group) && alt) clip = CLIPS[alt];
     this.pose = POSES[anim] ?? null;
     this.poseTime = 0;
     const g = this.groups.get(clip.group);

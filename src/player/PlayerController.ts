@@ -1,7 +1,7 @@
 import { COURT, teamSide } from "../config/court";
 import { PHYSICS, PLAYER } from "../config/gameplay";
 import type { PlayerCommand } from "./PlayerCommand";
-import type { PlayerState } from "./PlayerState";
+import type { PlayerAnim, PlayerState } from "./PlayerState";
 
 /**
  * Movimento do jogador (cinemático, sem Havok): corrida, pulo e limites de quadra.
@@ -9,6 +9,10 @@ import type { PlayerState } from "./PlayerState";
  */
 /** Velocidade máxima de giro do corpo (rad/s): vira rápido, mas não "teleporta". */
 const TURN_RATE = 11;
+/** Giro parado com passinhos (animação de giro): mais lento, para os pés acompanharem. */
+const TURN_STEP_RATE = 6.5;
+/** A partir deste ângulo (rad) o giro parado vira um giro com passos. */
+const TURN_STEP_MIN = 0.8;
 
 /**
  * @param look ponto que o jogador acompanha quando está parado (a bola).
@@ -60,16 +64,22 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   // Direção do corpo: no futevôlei o jogador recua de costas, olhando para a rede.
   const speed = Math.hypot(s.vx, s.vz);
   const towardNet = -side; // +1: rede em +x
+  const netFacing = towardNet > 0 ? Math.PI / 2 : -Math.PI / 2;
   const backing = speed > 0.6 && s.vx * towardNet < -0.55 * speed;
-  if (backing) s.targetFacing = towardNet > 0 ? Math.PI / 2 : -Math.PI / 2;
+  // Deslocamento lateral com a bola em jogo: passada de lado, de frente para a rede.
+  const wasStrafe = s.anim === "strafe_l" || s.anim === "strafe_r";
+  const strafing = s.ready && s.onGround && speed > 0.6 && Math.abs(s.vz) > speed * (wasStrafe ? 0.7 : 0.85);
+  const standing = s.anim === "idle" || s.anim === "ready" || s.anim === "turn_l" || s.anim === "turn_r";
+  if (backing || strafing) s.targetFacing = netFacing;
   else if (speed > 0.6) s.targetFacing = Math.atan2(s.vx, s.vz);
-  else if (look && !s.locked && s.anim === "idle" && Math.hypot(look.x - s.x, look.z - s.z) > 0.4) {
+  else if (look && !s.locked && standing && Math.hypot(look.x - s.x, look.z - s.z) > 0.4) {
     // Parado: o corpo acompanha a bola, como um jogador em base de espera.
     s.targetFacing = Math.atan2(look.x - s.x, look.z - s.z);
   }
   // Giro gradual, pelo menor caminho
   const diff = wrapAngle(s.targetFacing - s.facing);
-  const step = TURN_RATE * (s.onGround ? 1 : 0.6) * dt;
+  const turning = s.anim === "turn_l" || s.anim === "turn_r";
+  const step = (turning ? TURN_STEP_RATE : TURN_RATE) * (s.onGround ? 1 : 0.6) * dt;
   s.facing = wrapAngle(s.facing + Math.max(-step, Math.min(step, diff)));
 
   // Animação (as de toque têm prioridade até acabarem)
@@ -77,7 +87,15 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   // Golpes têm prioridade até o fim do movimento (cada um tem a sua duração).
   const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" || s.anim === "shark" ? 0.62 : s.anim.startsWith("touch_") ? 0.6 : s.anim === "celebrate" ? 0.45 : 0;
   if (s.animTime > hold) {
-    const next = !s.onGround ? "jump" : speed > 0.8 ? (backing ? "run_back" : "run") : "idle";
+    const moving = speed > (s.anim === "run" || s.anim === "run_back" || wasStrafe ? 0.6 : 0.8);
+    // Lado do passo em relação ao corpo: direita = (cos f, -sen f) no plano x/z.
+    const toRight = s.vx * Math.cos(s.facing) - s.vz * Math.sin(s.facing);
+    let next: PlayerAnim;
+    if (!s.onGround) next = "jump";
+    else if (moving) next = backing ? "run_back" : strafing ? (toRight > 0 ? "strafe_r" : "strafe_l") : "run";
+    else if (turning && (Math.abs(diff) > 0.12 || s.animTime < 0.3)) next = s.anim;
+    else if (!s.locked && Math.abs(diff) > TURN_STEP_MIN) next = diff > 0 ? "turn_r" : "turn_l";
+    else next = s.ready ? "ready" : "idle";
     if (next !== s.anim) { s.anim = next; s.animTime = 0; }
   }
 }
