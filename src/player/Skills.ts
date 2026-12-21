@@ -104,7 +104,7 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
     // Golpe para o outro lado.
     if (attacking && action === "pingo") {
       fundamental = "pingo";
-      part = rel >= BODY_PARTS.chest + 0.1 ? "cabeca" : "pe";
+      part = rel >= 1.6 ? "cabeca" : "pe";
       target = shotTarget(p.team, "pingo", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err * 0.6, noise);
       // Sobe só o suficiente para passar a rede e "morrer" logo depois dela.
@@ -114,7 +114,9 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
     } else if (attacking) {
       fundamental = "ataque";
       const airborne = !p.onGround;
-      part = rel >= BODY_PARTS.chest + 0.05 ? "cabeca" : "pe";
+      // No futevôlei o ataque é quase sempre de pé (chapa no chão, shark no ar);
+      // o cabeceio só quando a bola está alta demais para a perna.
+      part = rel >= (airborne ? 2.2 : 1.95) ? "cabeca" : "pe";
       const shot = part === "cabeca" ? "Cabeceio" : airborne ? "Shark attack" : "Chapa";
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err, noise);

@@ -6,10 +6,13 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Lighting } from "../render/Lighting";
 import type { PlayerAnim, PlayerState } from "./PlayerState";
 import type { PlayerView } from "./PlayerView";
+
+const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new Vector3(0, 0, 1);
 
 /** Arquivo do jogador: esqueleto Mixamo + corpo + animações (gerado por tools/blender/build_player_glb.py). */
 export const PLAYER_MODEL_URL = "assets/models/jogador.glb";
@@ -24,16 +27,45 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   idle: { group: "Idle", loop: true, speed: 1 },
   run: { group: "Run", loop: true, speed: 1 },
   run_back: { group: "RunBack", loop: true, speed: 1 },
-  // Cabeceio com pulo: da decolagem (quadro 28) até a aterrissagem, no ritmo do pulo do jogo.
-  jump: { group: "JumpHeader", from: 0.9, to: 1.6, loop: false, speed: 0.63 },
-  touch_cabeca: { group: "Header", from: 0.2, to: 1.1, loop: false, speed: 1.3 },
-  touch_peito: { group: "ChestTouch", from: 0.15, to: 1.3, loop: false, speed: 1.4 },
+  // Pulo neutro (braços para cima, pernas soltas), do impulso até a aterrissagem.
+  jump: { group: "Jump", from: 0.45, to: 1.4, loop: false, speed: 1 },
+  // Cabeceio parado: cabeça vai na bola em ~0,55 s.
+  touch_cabeca: { group: "Header", from: 0.4, to: 1.05, loop: false, speed: 1.2 },
+  // Peito: agacha e amortece (reforçado pela pose de "peito aberto" abaixo).
+  touch_peito: { group: "ChestTouch", from: 0.05, to: 0.85, loop: false, speed: 1.2 },
   touch_coxa: { group: "ThighTouch", from: 0.1, to: 0.63, loop: false, speed: 1 },
-  touch_pe: { group: "ThighTouch", from: 0.15, to: 0.63, loop: false, speed: 1.2 },
-  kick: { group: "Kick", from: 0.6, to: 1.4, loop: false, speed: 1.25 },
-  shark: { group: "SharkAttack", loop: false, speed: 1.2 },
+  // Pé: perna esticada para a frente (trecho final do chute, mais lento).
+  touch_pe: { group: "Kick", from: 0.72, to: 1.15, loop: false, speed: 0.9 },
+  // Chapa (ataque no chão): o pé chega na bola ~0,1 s depois do início.
+  kick: { group: "Kick", from: 0.68, to: 1.3, loop: false, speed: 1.1 },
+  // Saque: passada, perna de trás vai atrás e chuta; contato em 0,8 s (0,3 s depois do início).
+  serve: { group: "Kick", from: 0.5, to: 1.35, loop: false, speed: 1 },
+  shark: { group: "SharkAttack", from: 0.15, to: 0.7, loop: false, speed: 1.1 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
+/** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
+const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.88, to: 1.5, loop: false, speed: 1.2 };
+
+/**
+ * Poses somadas por cima das animações, para os fundamentos ficarem claros mesmo de longe:
+ * ângulos (graus) em cada osso, no eixo local; sobem rápido no contato e voltam devagar.
+ */
+type PoseKey = [bone: string, axis: "x" | "y" | "z", degrees: number];
+interface PoseLayer { keys: PoseKey[]; rise: number; hold: number; fall: number }
+const POSES: Partial<Record<PlayerAnim, PoseLayer>> = {
+  // Peito: tronco arqueado para trás (peito para cima), braços para trás, olhando a bola.
+  touch_peito: {
+    rise: 0.08, hold: 0.25, fall: 0.3,
+    keys: [["Spine", "x", -18], ["Spine1", "x", -18], ["Spine2", "x", -14], ["Neck", "x", 12],
+      ["LeftArm", "z", -35], ["RightArm", "z", 35]],
+  },
+  // Cabeceio: tronco vem para a frente e a cabeça "bate" na bola.
+  touch_cabeca: {
+    rise: 0.06, hold: 0.1, fall: 0.3,
+    keys: [["Spine1", "x", 12], ["Spine2", "x", 12], ["Neck", "x", 16], ["Head", "x", 14]],
+  },
+};
+
 /** Velocidade (m/s) em que a corrida original do Mixamo foi gravada. */
 const RUN_SPEED = 6;
 const RUN_BACK_SPEED = 3.2;
@@ -43,6 +75,10 @@ export class GltfPlayerView implements PlayerView {
   private groups = new Map<string, AnimationGroup>();
   private fps = new Map<string, number>();
   private current: AnimationGroup | null = null;
+  private bones = new Map<string, TransformNode>();
+  private pose: PoseLayer | null = null;
+  private poseTime = 0;
+  private tmpQ = new Quaternion();
   private currentAnim: PlayerAnim | null = null;
   private ring: Mesh;
   private blob: Mesh;
@@ -85,11 +121,21 @@ export class GltfPlayerView implements PlayerView {
 
     this.setColors(shirt, shorts);
 
+    // Ossos usados nas poses somadas
+    const wanted = new Set(Object.values(POSES).flatMap((p) => p!.keys.map((k) => k[0])));
+    for (const n of model.getDescendants(false)) {
+      const m = /mixamorig:(\w+)$/.exec(n.name);
+      if (m && wanted.has(m[1]) && n instanceof TransformNode) this.bones.set(m[1], n);
+    }
+    // Depois que as animações posicionam os ossos, soma a pose do fundamento.
+    scene.onAfterAnimationsObservable.add(() => this.applyPose(scene.getEngine().getDeltaTime() / 1000));
+
     for (const g of entries.animationGroups) {
       const base = g.name.replace(`${name}_`, "");
       g.stop();
       g.enableBlending = true;
-      g.blendingSpeed = 0.12;
+      // golpes rápidos misturam depressa, para o contato não "borrar"
+      g.blendingSpeed = /Kick|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : 0.12;
       this.groups.set(base, g);
     }
     // O loader converte segundos em quadros; descobrimos a taxa pelo tamanho da corrida (0,633 s).
@@ -136,9 +182,9 @@ export class GltfPlayerView implements PlayerView {
   }
 
   private play(anim: PlayerAnim): void {
-    // Cabeceio no ar: continua a animação do pulo (que já tem o cabeceio).
-    if (anim === "touch_cabeca" && this.currentAnim === "jump") { this.currentAnim = anim; return; }
-    const clip = CLIPS[anim];
+    const clip = anim === "touch_cabeca" && this.currentAnim === "jump" ? AIR_HEADER : CLIPS[anim];
+    this.pose = POSES[anim] ?? null;
+    this.poseTime = 0;
     const g = this.groups.get(clip.group);
     this.currentAnim = anim;
     if (!g) return;
@@ -148,6 +194,33 @@ export class GltfPlayerView implements PlayerView {
     if (this.current && this.current !== g) this.current.stop();
     g.start(clip.loop, clip.speed, from, to);
     this.current = g;
+  }
+
+  private applyPose(dt: number): void {
+    const pose = this.pose;
+    if (!pose) return;
+    // Só soma enquanto a animação está rodando (ela reescreve os ossos a cada quadro);
+    // com a animação parada, somar de novo acumularia a rotação.
+    if (!this.current?.isPlaying) { this.pose = null; return; }
+    this.poseTime += Math.min(dt, 0.05);
+    const t = this.poseTime;
+    const total = pose.rise + pose.hold + pose.fall;
+    if (t >= total) { this.pose = null; return; }
+    const ease = (x: number) => x * x * (3 - 2 * x);
+    const w = t < pose.rise ? ease(t / pose.rise) : t < pose.rise + pose.hold ? 1 : 1 - ease((t - pose.rise - pose.hold) / pose.fall);
+    for (const [bone, axis, deg] of pose.keys) {
+      const node = this.bones.get(bone);
+      if (!node?.rotationQuaternion) continue;
+      const a = (deg * Math.PI / 180) * w;
+      Quaternion.RotationAxisToRef(axis === "x" ? AXIS_X : axis === "y" ? AXIS_Y : AXIS_Z, a, this.tmpQ);
+      node.rotationQuaternion.multiplyInPlace(this.tmpQ);
+    }
+  }
+
+  /** Depuração: força uma pose (para ajustar os ângulos). */
+  debugPose(anim: PlayerAnim): void {
+    this.pose = POSES[anim] ?? null;
+    this.poseTime = 0;
   }
 
   setHighlighted(on: boolean): void {

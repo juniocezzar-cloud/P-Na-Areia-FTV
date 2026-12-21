@@ -29,6 +29,8 @@ export class TeamAI {
   private lastTouchSeen: number | null = null;
   private serveTimer = 0;
   private willMiss = false;
+  /** Altura (acima do pé) em que a IA quer tocar a bola desta vez: varia entre pé, coxa, peito e cabeça. */
+  private touchHeight = 1.4;
   private lastChaser: number | null = null;
   readonly decisions = new Map<number, AiDecision>();
   /** Informação de depuração (quem vai na bola e onde). */
@@ -61,6 +63,7 @@ export class TeamAI {
       this.lastTouchSeen = rules.lastToucher;
       this.reactionTimer = rules.touchTeam === this.team ? 0.05 : this.level.reaction;
       this.willMiss = this.rng() < this.level.miss;
+      this.touchHeight = this.pickTouchHeight(rules.touchTeam === this.team ? rules.touches : 0);
     }
     this.reactionTimer -= dt;
 
@@ -115,7 +118,8 @@ export class TeamAI {
         const rel = ball.y - p.y;
         const dist = Math.hypot(ball.x - p.x, ball.z - p.z);
         // Toca quando a bola desce até uma boa altura dentro do alcance
-        const good = dist < PLAYER.reach * 0.95 && ballVel.y < 1.5 && rel < (willAttack ? 2.05 : 1.6) && rel > 0.15;
+        const maxRel = willAttack ? 2.05 : this.touchHeight + 0.12;
+        const good = dist < PLAYER.reach * 0.95 && ballVel.y < 1.5 && rel < maxRel && rel > 0.15;
         if (good && p.cooldown <= 0) {
           if (this.willMiss) continue; // erro ocasional: deixa a bola passar
           if (willAttack && rel > 0.9) {
@@ -155,6 +159,16 @@ export class TeamAI {
     const at = positionAt(ball, v, hit.t);
     const dist = Math.hypot(at.x - p.x, at.z - p.z);
     if (hit.t < apexTime + 0.05 && hit.t > apexTime - 0.12 && dist < 1.2) cmd.jump = true;
+  }
+
+  /**
+   * Parte do corpo preferida no próximo toque, como altura de contato:
+   * na recepção o peito é o mais comum; na levantada, cabeça e peito.
+   */
+  private pickTouchHeight(touchesBefore: number): number {
+    const r = this.rng();
+    if (touchesBefore === 0) return r < 0.55 ? 1.55 : r < 0.75 ? 0.85 : r < 0.9 ? 0.45 : 1.85;
+    return r < 0.4 ? 1.9 : r < 0.85 ? 1.5 : 0.5;
   }
 
   /** Mira longe do defensor mais próximo. */

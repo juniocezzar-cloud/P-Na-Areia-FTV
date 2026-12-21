@@ -35,6 +35,9 @@ import { TEAM_COLORS } from "../render/Markers";
 import type { SoundSystem } from "../audio/Sound";
 
 
+/** Tempo do início do chute do saque até o pé tocar a bola (casa com a animação "serve"). */
+const SERVE_SWING_TIME = 0.3;
+
 export interface MatchOptions {
   target: 12 | 18;
   sets: 1 | 3;
@@ -344,7 +347,7 @@ export class Game {
     for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt);
 
     if (this.rules.phase !== "saque" && this.serveMeter !== null) { this.serveMeter = null; this.hud.servePower(null); }
-    if (this.rules.phase === "saque") this.handleServe(human);
+    if (this.rules.phase === "saque") { this.handleServe(human); this.updateServeSwing(dt); }
     else if (this.rules.phase === "jogo") this.handleContacts(human);
 
     this.ballSounds(dt);
@@ -387,16 +390,34 @@ export class Game {
       this.hud.servePower(0);
       return;
     }
+    if (this.serveSwing) return;
+    // Força e mira ficam travadas agora; a bola só sai quando o pé chega nela (balanço da perna).
     const power = isHuman ? this.servePower : undefined;
     this.serveMeter = null;
     this.hud.servePower(null);
     const aimZ = isHuman ? human.moveZ : this.ais[team].decisions.get(server.id)?.aimZ ?? 0;
-    const err = isHuman ? 0.8 : this.ais[team].errorScale;
+    this.serveSwing = { t: SERVE_SWING_TIME, power, aimZ, isHuman };
+    setAnim(server, "serve");
+  }
+
+  /** Chute do saque em andamento: espera o pé chegar na bola. */
+  private serveSwing: { t: number; power: number | undefined; aimZ: number; isHuman: boolean } | null = null;
+
+  private updateServeSwing(dt: number): void {
+    const sw = this.serveSwing;
+    if (!sw) return;
+    if (this.rules.phase !== "saque") { this.serveSwing = null; return; }
+    sw.t -= dt;
+    if (sw.t > 0) return;
+    this.serveSwing = null;
+    const team = this.rules.servingTeam;
+    const server = this.players.find((p) => p.team === team && p.slot === this.rules.server[team])!;
+    const side = teamSide(team);
+    const err = sw.isHuman ? 0.8 : this.ais[team].errorScale;
     const from = { x: server.x - side * 0.35, y: 0.25, z: server.z };
-    const res = planServe(team, from, aimZ, err, this.rng, power);
+    const res = planServe(team, from, sw.aimZ, err, this.rng, sw.power);
     this.ball.launch(from, res.velocity, res.spin);
     this.sound?.contact("pe", Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
-    setAnim(server, "kick");
     server.locked = false;
     server.cooldown = PLAYER.actionCooldown;
     this.rules.onServe(server.id, from.x);

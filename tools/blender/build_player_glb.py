@@ -19,7 +19,7 @@ FILES = {
     "Soccer_Header": "JumpHeader", "Header": "Header", "Header_Soccerball": "HeaderBall",
     "Kneeing_Soccerball": "ThighTouch", "Receive": "ChestTouch",
     "Flying_Bicycle_Kick": "SharkAttack", "Victory": "Celebrate",
-    "Soccer_Penalty_Kick": "Kick",
+    "Soccer_Penalty_Kick": "Kick", "Jumping_Down": "Jump",
 }
 
 def find(name):
@@ -59,7 +59,7 @@ for src_name, anim in FILES.items():
     # Remove o deslocamento horizontal da raiz (o jogo move o boneco). Mantém a altura (pulos).
     for fc in fcurves(act):
         # No pulo, a subida vem do jogo; a animação só cuida das pernas e do corpo.
-        strip_idx = (0, 1, 2) if anim == "JumpHeader" else (0, 2)
+        strip_idx = (0, 1, 2) if anim in ("JumpHeader", "Jump") else (0, 2)
         if fc.data_path == f'pose.bones["{P}Hips"].location' and fc.array_index in strip_idx:
             v0 = fc.keyframe_points[0].co[1]
             for k in fc.keyframe_points:

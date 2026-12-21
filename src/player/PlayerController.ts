@@ -60,8 +60,9 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
 
   // Animação (as de toque têm prioridade até acabarem)
   s.animTime += dt;
-  const busy = s.anim.startsWith("touch_") || s.anim === "kick" || s.anim === "shark" || s.anim === "celebrate";
-  if (!busy || s.animTime > 0.45) {
+  // Golpes têm prioridade até o fim do movimento (cada um tem a sua duração).
+  const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" || s.anim === "shark" ? 0.6 : s.anim.startsWith("touch_") ? 0.55 : s.anim === "celebrate" ? 0.45 : 0;
+  if (s.animTime > hold) {
     const next = !s.onGround ? "jump" : speed > 0.8 ? (backing ? "run_back" : "run") : "idle";
     if (next !== s.anim) { s.anim = next; s.animTime = 0; }
   }

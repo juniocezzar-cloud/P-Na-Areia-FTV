@@ -37,7 +37,8 @@ export const PLAYER = {
 export const BODY_PARTS = {
   foot: 0.55,
   thigh: 0.95,
-  chest: 1.5,
+  // O peito "amortece" inclinando o corpo para trás, então pega bolas um pouco mais altas.
+  chest: 1.75,
   // acima disso: cabeça
 };
 
