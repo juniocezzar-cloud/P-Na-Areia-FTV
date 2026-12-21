@@ -32,6 +32,7 @@ import type { QualityProfile } from "./Quality";
 import { createRng } from "./Random";
 import { UNIFORMS, type ControlMode, type UniformId } from "../config/settings";
 import { TEAM_COLORS } from "../render/Markers";
+import type { SoundSystem } from "../audio/Sound";
 
 
 export interface MatchOptions {
@@ -88,6 +89,10 @@ export class Game {
   /** Partida de fundo do menu: sem placar, sem controles, recomeça sozinha. */
   private demo = false;
   private control: ControlMode = "auto";
+  /** Sons (opcional: o jogo funciona mudo). */
+  sound: SoundSystem | null = null;
+  private lastBallV = { x: 0, y: 0 };
+  private bounceCooldown = 0;
   private help = true;
 
   constructor(private canvas: HTMLCanvasElement, private uiRoot: HTMLElement, readonly quality: QualityProfile, readonly timeOfDay: TimeOfDay = "por_do_sol") {}
@@ -202,6 +207,8 @@ export class Game {
     this.running = true;
     this.hud.show(false);
     this.input.setEnabled(false);
+    this.sound?.setQuiet(true);
+    this.sound?.setAmbience(0.4);
   }
 
   /** Uniformes das duplas (camisa, short e cor no placar/alvos). */
@@ -232,6 +239,7 @@ export class Game {
     if (!this.running || this.userPaused === on) return;
     this.userPaused = on;
     this.input.setEnabled(!on);
+    this.sound?.setAmbience(on ? 0 : 1);
     this.onPauseChange(on);
   }
 
@@ -245,14 +253,20 @@ export class Game {
   private setPlaying(on: boolean): void {
     this.running = on;
     this.demo = false;
+    this.sound?.setQuiet(false);
+    this.sound?.setAmbience(on ? 1 : 0);
     this.hud.show(on);
     this.input.setEnabled(on);
   }
 
   private bindRuleEvents(): void {
     const ev = this.rules.events;
-    ev.on("serveReady", () => this.placeForServe());
+    ev.on("serveReady", () => { this.placeForServe(); this.sound?.whistle("curto"); });
     ev.on("point", ({ winner, reason }) => {
+      if (reason === "dentro" || reason === "fora" || reason === "lado_proprio") this.sound?.sand(1);
+      // apito logo depois da bola cair; a torcida vibra mais com os pontos da sua dupla
+      window.setTimeout(() => this.sound?.whistle("curto"), 180);
+      this.sound?.cheer(this.autoplay ? 0.5 : winner === 0 ? 0.85 : 0.3);
       const b = this.ball.position;
       if (b.y < 0.3) this.footprints.ballMark(b.x, b.z);
       this.arena.cheer();
@@ -262,11 +276,15 @@ export class Game {
     });
     ev.on("touch", () => { this.manualSwitchLock = false; });
     ev.on("setOver", ({ winner, sets }) => {
+      window.setTimeout(() => this.sound?.whistle("longo"), 500);
       const who = this.autoplay ? this.hud.names[winner] : winner === 0 ? "sua dupla" : "CPU";
       this.hud.toast(`Set para ${who}!<br><small>Sets ${sets[0]} × ${sets[1]}</small>`, 3);
     });
     ev.on("gameOver", ({ winner, score }) => {
       if (this.demo) { this.startDemo(); return; }
+      this.sound?.whistle("duplo");
+      this.sound?.cheer(1);
+      this.sound?.jingle(this.autoplay || winner === 0);
       this.setPlaying(false);
       this.onGameOver(winner === 0, score);
     });
@@ -329,6 +347,7 @@ export class Game {
     if (this.rules.phase === "saque") this.handleServe(human);
     else if (this.rules.phase === "jogo") this.handleContacts(human);
 
+    this.ballSounds(dt);
     this.rules.update(dt, this.ball.position, this.ball.velocity.y);
     this.updateMarkers(dt, human);
 
@@ -376,6 +395,7 @@ export class Game {
     const from = { x: server.x - side * 0.35, y: 0.25, z: server.z };
     const res = planServe(team, from, aimZ, err, this.rng, power);
     this.ball.launch(from, res.velocity, res.spin);
+    this.sound?.contact("pe", Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
     setAnim(server, "kick");
     server.locked = false;
     server.cooldown = PLAYER.actionCooldown;
@@ -424,15 +444,33 @@ export class Game {
         rng: this.rng,
       });
       this.ball.launch(ball, res.velocity, res.spin);
+      this.sound?.contact(res.part, Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
       setAnim(p, res.anim);
       faceTowards(p, ball.x, ball.z);
       if (legal) {
         const big = res.fundamental === "ataque" || res.fundamental === "pingo";
         this.hud.shot(res.name, p.team, big);
+        if (res.anim === "shark") { this.sound?.swoosh(); this.sound?.ooh(); }
+        else if (res.fundamental === "ataque" && Math.hypot(res.velocity.x, res.velocity.z) > 13) this.sound?.ooh();
         if (isHuman) this.hud.grade(timing.grade);
       }
       break; // um toque por quadro
     }
+  }
+
+  /** Bola batendo na rede ou quicando na areia depois do ponto. */
+  private ballSounds(dt: number): void {
+    const b = this.ball.position, v = this.ball.velocity, last = this.lastBallV;
+    this.bounceCooldown -= dt;
+    if (!this.ball.isHeld && this.bounceCooldown <= 0) {
+      const nearNet = Math.abs(b.x) < 0.6 && b.y < COURT.netHeight + 0.15 && Math.abs(b.z) < COURT.halfWidth + 0.3;
+      if (nearNet && Math.abs(last.x) > 1.5 && (Math.sign(v.x) !== Math.sign(last.x) || Math.abs(v.x) < Math.abs(last.x) * 0.5)) {
+        this.sound?.net(); this.bounceCooldown = 0.25;
+      } else if (this.rules.phase !== "jogo" && b.y < 0.35 && last.y < -1.2 && v.y > 0) {
+        this.sound?.sand(Math.min(1, -last.y / 6)); this.bounceCooldown = 0.12;
+      }
+    }
+    last.x = v.x; last.y = v.y;
   }
 
   /** Mira do humano a partir do joystick: lados = Z do mundo; em direção à rede adversária = profundidade. */

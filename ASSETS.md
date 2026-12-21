@@ -52,3 +52,7 @@ public/assets/
 | Asset | Onde está | Origem (link) | Autor | Licença | Data |
 |---|---|---|---|---|---|
 | Ex.: `jogador.glb` | `public/assets/models/` | https://… | Nome | CC0 / termos Mixamo | AAAA-MM-DD |
+
+## Sons
+
+Não há arquivos de áudio: todos os sons (bola, rede, areia, apito, torcida, vinhetas e música do menu) são sintetizados em tempo real por `src/audio/Sound.ts`, com código do próprio projeto. Para trocar por gravações reais, carregue arquivos de áudio livres (por exemplo, CC0) e toque-os nos mesmos métodos.

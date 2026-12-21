@@ -33,11 +33,14 @@ export interface GameSettings {
   help: boolean;
   joystick: JoystickMode;
   buttons: ButtonSize;
+  /** Efeitos (bola, apito, torcida) e música do menu. */
+  sfx: boolean;
+  music: boolean;
 }
 
 const DEFAULTS: GameSettings = {
   target: 18, sets: 1, difficulty: "normal", myUniform: "laranja", oppUniform: "azul",
-  control: "auto", help: true, joystick: "flutuante", buttons: "normal",
+  control: "auto", help: true, joystick: "flutuante", buttons: "normal", sfx: true, music: true,
 };
 
 const KEY = "pna.settings";

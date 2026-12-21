@@ -3,6 +3,7 @@ import { Game } from "./core/Game";
 import { detectQuality, loadQualityChoice, resolveQuality, saveQualityChoice } from "./core/Quality";
 import { BUTTON_SCALE, loadSettings, loadTimeOfDay, saveSettings, saveTimeOfDay } from "./config/settings";
 import { isTouchDevice } from "./input/TouchInput";
+import { SoundSystem } from "./audio/Sound";
 import { MainMenu, OptionsScreen, type OptionsResult } from "./ui/MainMenu";
 import { isIOS, isStandalone, preventBrowserZoom } from "./ui/MobileFixes";
 import { GameOverScreen, LoadingOverlay, PauseScreen, RotateOverlay, enterFullscreenLandscape } from "./ui/Overlays";
@@ -21,7 +22,15 @@ async function boot(): Promise<void> {
   const time = loadTimeOfDay();
   let settings = loadSettings();
 
+  const sound = new SoundSystem();
+  sound.unlockOnGesture();
+  // clique nos botões das telas (menu, opções, pausa, fim de jogo)
+  ui.addEventListener("click", (e) => {
+    if ((e.target as Element).closest?.(".menu button, .screen button, .hud-buttons-top button")) sound.click();
+  });
+
   const game = new Game(canvas, ui, quality, time);
+  game.sound = sound;
   try {
     await game.init();
   } catch (err) {
@@ -33,6 +42,7 @@ async function boot(): Promise<void> {
   const applySettings = () => {
     game.setUniforms(settings.myUniform, settings.oppUniform);
     game.touchControls?.setLayout(settings.joystick, BUTTON_SCALE[settings.buttons]);
+    sound.setEnabled(settings.sfx, settings.music);
     menu.setSummary(settings);
   };
 
@@ -42,6 +52,7 @@ async function boot(): Promise<void> {
     if (isTouchDevice()) void enterFullscreenLandscape();
     menu.show(false);
     gameOver.hide();
+    sound.setMusic(false);
     game.start({ ...settings, watch });
   };
   const toMenu = () => {
@@ -49,6 +60,7 @@ async function boot(): Promise<void> {
     gameOver.hide();
     options.show(false);
     game.startDemo();
+    sound.setMusic(true);
     menu.show(true);
   };
 

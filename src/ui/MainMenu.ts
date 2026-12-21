@@ -87,6 +87,8 @@ export class OptionsScreen {
         ["Analógico no celular", [{ k: "joystick", v: "flutuante", label: "Flutuante (onde tocar)" }, { k: "joystick", v: "fixo", label: "Fixo" }]],
         ["Tamanho dos botões", [{ k: "buttons", v: "pequeno", label: "Pequeno" }, { k: "buttons", v: "normal", label: "Normal" }, { k: "buttons", v: "grande", label: "Grande" }, { k: "buttons", v: "enorme", label: "Enorme" }]],
       ] as Array<[string, Choice[]]> : []),
+      ["Efeitos sonoros (bola, apito, torcida)", [{ k: "sfx", v: "true", label: "Ligados" }, { k: "sfx", v: "false", label: "Desligados" }]],
+      ["Música do menu", [{ k: "music", v: "true", label: "Ligada" }, { k: "music", v: "false", label: "Desligada" }]],
       ["Horário", [{ k: "time", v: "por_do_sol", label: "Pôr do sol" }, { k: "time", v: "dia", label: "Dia" }]],
       ["Gráficos", [{ k: "quality", v: "auto", label: `Automático (${detectedLabel})` }, { k: "quality", v: "baixa", label: "Leve" }, { k: "quality", v: "media", label: "Médio" }, { k: "quality", v: "alta", label: "Alto" }]],
     ];
@@ -119,7 +121,7 @@ export class OptionsScreen {
     if (k === "quality") this.state.quality = v as QualityChoice;
     else if (k === "time") this.state.time = v as TimeOfDay;
     else if (k === "target" || k === "sets") s[k] = Number(v);
-    else if (k === "help") s[k] = v === "true";
+    else if (k === "help" || k === "sfx" || k === "music") s[k] = v === "true";
     else s[k] = v;
     // As duas duplas não podem ter o mesmo uniforme.
     const st = this.state.settings;

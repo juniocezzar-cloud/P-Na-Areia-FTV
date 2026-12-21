@@ -22,7 +22,14 @@ O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
   - quem você controla: troca automática, lado esquerdo ou lado direito;
   - ajuda de posicionamento (alvo de onde a bola vai cair);
   - no celular: analógico flutuante ou fixo, e o tamanho dos botões;
+  - efeitos sonoros e música do menu (ligados ou desligados);
   - horário (pôr do sol ou dia) e gráficos (automático, leve, médio, alto). Esses dois recarregam o jogo.
+
+### Sons
+
+Todos os sons são gerados na hora pelo navegador (Web Audio), sem arquivos de áudio: batida na bola diferente para pé, coxa, peito e cabeça; bola na areia e na rede; apito do árbitro (liberando o saque, no ponto, no fim do set e da partida); torcida com murmúrio, comemoração e "uuuh" nos ataques fortes; vinheta de vitória ou derrota; e um loop de bossa no menu. Ficam em `src/audio/Sound.ts`.
+
+No iPhone, o som só começa depois do primeiro toque na tela, e não toca com a chave do silencioso ligada.
 
 ### Partida
 
