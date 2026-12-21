@@ -78,6 +78,10 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // giro parado: só os passos (o arquivo vem sem a rotação; quem gira é o jogo)
   turn_l: { group: "TurnL", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
   turn_r: { group: "TurnR", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
+  // depois do shark: cambalhota de pernas para cima e queda de costas (trecho do Stumbling)...
+  fall: { group: "Dive", from: 1.0, to: 1.9, loop: false, speed: 1.2 },
+  // ...e o levantar da areia (Getting Up, a partir de sentado)
+  getup: { group: "GetUp", from: 0.3, to: 1.75, loop: false, speed: 1.3 },
   // Pulo neutro (braços para cima, pernas soltas), do impulso até a aterrissagem.
   jump: { group: "Jump", from: 0.45, to: 1.4, loop: false, speed: 1 },
   // Cabeceio parado: cabeça vai na bola em ~0,55 s.
@@ -90,12 +94,15 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // Chapa (ataque no chão): o pé chega na bola ~0,1 s depois do início.
   kick: { group: "Pass", from: 0.3, to: 1.2, loop: false, speed: 1.5, contact: 0.6, heights: PASS_FOOT },
   // Saque: passada, perna de trás vai atrás e chuta; contato em 0,8 s (0,3 s depois do início).
-  serve: { group: "Kick", from: 0.5, to: 1.35, loop: false, speed: 1, contact: 0.8 },
+  // saque com corrida: começa nos dois últimos passos (o jogo anda junto, veja SERVE_RUN no Game)
+  serve: { group: "Kick", from: 0.33, to: 1.35, loop: false, speed: 1.1, contact: 0.8 },
   shark: { group: "SharkAttack", from: 0.05, to: 0.7, loop: false, speed: 1.1, contact: 0.3 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
-const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle" };
+const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", fall: "jump", getup: "idle" };
+/** Corpo deitado/rolando: a cabeça não acompanha a bola. */
+const NO_LOOK = new Set<PlayerAnim>(["fall", "getup"]);
 
 const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false, speed: 1.2, contact: 0.95 };
 
@@ -205,7 +212,8 @@ export class GltfPlayerView implements PlayerView {
       g.stop();
       g.enableBlending = true;
       // golpes rápidos misturam depressa, para o contato não "borrar"
-      g.blendingSpeed = /Kick|Pass|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : 0.12;
+      // (a queda mistura devagar: o corpo "desaba" do shark para o chão)
+      g.blendingSpeed = /Kick|Pass|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : base === "Dive" ? 0.07 : 0.12;
       this.groups.set(base, g);
     }
     // O loader converte segundos em quadros; descobrimos a taxa pelo tamanho da corrida (0,633 s).
@@ -315,7 +323,8 @@ export class GltfPlayerView implements PlayerView {
       const headY = model.position.y + 1.62;
       const rel = wrapAngle(Math.atan2(t.x - p.x, t.z - p.z) - f);
       // Bola atrás das costas: não força o pescoço, volta para a frente.
-      w = Math.abs(rel) > 2.0 ? 0 : this.currentAnim && STRONG.has(this.currentAnim) ? 0.35 : 1;
+      const a = this.currentAnim;
+      w = Math.abs(rel) > 2.0 || (a && NO_LOOK.has(a)) ? 0 : a && STRONG.has(a) ? 0.35 : 1;
       yaw = Math.max(-1.15, Math.min(1.15, rel));
       pitch = Math.max(-0.45, Math.min(0.6, Math.atan2(t.y - headY, Math.max(0.3, Math.hypot(t.x - p.x, t.z - p.z)))));
     }

@@ -48,6 +48,33 @@ export const BODY_PARTS = {
 
 export type Difficulty = "facil" | "normal" | "dificil";
 
+/**
+ * Ritmo da partida (por dificuldade): altura máxima (m) da recepção, da levantada, da bola de
+ * segurança e do saque. No futevôlei de alto nível cada dupla faz os 3 toques em ~2 s; bolas mais
+ * baixas = jogo mais rápido. O fácil fica mais lento para dar tempo de reagir no celular.
+ */
+export interface Tempo { reception: number; set: number; safe: number; serve: number }
+export const TEMPO: Record<Difficulty, Tempo> = {
+  facil: { reception: 4.4, set: 4.2, safe: 4.2, serve: 5.8 },
+  normal: { reception: 3.9, set: 3.8, safe: 3.9, serve: 5.2 },
+  dificil: { reception: 3.5, set: 3.5, safe: 3.6, serve: 4.7 },
+};
+
+/**
+ * Bloqueio na rede: o defensor pula com o atacante e a bola bate no corpo (pé, peito ou cabeça).
+ * `zone`: meia largura (m) da área do corpo que bloqueia; `aiSuccess`: chance de a IA acertar o tempo.
+ */
+export const BLOCK = {
+  zoneX: 0.45,
+  zoneZ: 0.5,
+  /** Parte do corpo acima dos pés que bloqueia (do quadril ao topo da cabeça). */
+  minRel: 0.9,
+  maxRel: 1.95,
+  aiSuccess: { facil: 0.4, normal: 0.55, dificil: 0.7 } as Record<Difficulty, number>,
+  /** Chance de a bola bloqueada "morrer" de volta no lado do atacante (o resto sobe no lado de quem bloqueou). */
+  stuff: 0.55,
+};
+
 export const AI_LEVELS: Record<Difficulty, { reaction: number; speed: number; error: number; miss: number }> = {
   facil: { reaction: 0.35, speed: 0.8, error: 1.4, miss: 0.18 },
   normal: { reaction: 0.2, speed: 0.92, error: 1.0, miss: 0.08 },

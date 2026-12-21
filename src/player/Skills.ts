@@ -1,5 +1,5 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
-import { BALL, BODY_PARTS, PHYSICS, PLAYER, TOUCH_LEAD } from "../config/gameplay";
+import { BALL, BODY_PARTS, PHYSICS, PLAYER, TEMPO, TOUCH_LEAD, type Tempo } from "../config/gameplay";
 import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
 import type { BodyPart, PlayerAction, PlayerAnim, PlayerState } from "./PlayerState";
 
@@ -26,6 +26,8 @@ export interface TouchContext {
   quality: number;
   /** 1 = erro normal, >1 = erra mais (dificuldade da IA). */
   errorScale: number;
+  /** Ritmo da partida (altura das bolas); padrão: normal. */
+  tempo?: Tempo;
   rng: () => number;
 }
 
@@ -127,6 +129,7 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
   const rel = Math.max(0, ball.y - p.y);
   let part = partForHeight(rel);
   const noise = () => ctx.rng() * 2 - 1;
+  const tempo = ctx.tempo ?? TEMPO.normal;
   // Toque perfeito erra ~4x menos que um toque atrasado.
   const qualityErr = lerp(2.2, 0.35, ctx.quality);
   const err = PART_ERROR[part] * ctx.errorScale * qualityErr;
@@ -170,7 +173,7 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
     } else {
       fundamental = "passe_por_cima";
       target = { x: -side * (3 + ctx.rng() * 4), y: 0, z: clamp(ctx.aimZ * 3, -3.8, 3.8) };
-      velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.2, 4.2));
+      velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.0, tempo.safe));
       name = "Bola de segurança";
     }
     velocity = ensureNetClearance(ball, velocity, target);
@@ -178,13 +181,13 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
     // Segundo toque: levantada para o parceiro, perto da rede.
     fundamental = "levantada";
     target = { x: side * 1.1, y: 2.0, z: clamp(ctx.partner.z, -3.5, 3.5) };
-    velocity = solveByApex(ball, withNoise(target, err * 0.6, noise), Math.max(ball.y + 1.5, 4.6));
+    velocity = solveByApex(ball, withNoise(target, err * 0.6, noise), Math.max(ball.y + 1.2, tempo.set));
     name = "Levantada";
   } else {
     // Primeiro toque: recepção/defesa, mandando a bola alta para o meio da própria quadra.
     fundamental = "recepcao";
     target = { x: side * 2.2, y: 1.2, z: clamp(ctx.partner.z * 0.6, -3.5, 3.5) };
-    velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.8, 4.8));
+    velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.4, tempo.reception));
     name = "Recepção";
   }
 
@@ -206,7 +209,7 @@ const SERVE_DRAG_COMP = 1 / 0.92;
 /** Força do saque que cai no ponto mais seguro da quadra (a IA e o autoplay usam valores em volta disso). */
 export const SERVE_POWER_SAFE = 0.55;
 
-export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale: number, rng: () => number, power?: number): TouchResult {
+export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale: number, rng: () => number, power?: number, tempo: Tempo = TEMPO.normal): TouchResult {
   const opp = -teamSide(team);
   const depth = power === undefined ? 5 + rng() * 2.8 : serveDepth(power) * SERVE_DRAG_COMP + (rng() * 2 - 1) * 0.35 * errorScale;
   const target = {
@@ -214,7 +217,7 @@ export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale
     y: 0,
     z: clamp(aimZ * 3.4 + (rng() * 2 - 1) * 0.8 * errorScale, -COURT.halfWidth + 0.3, COURT.halfWidth - 0.3),
   };
-  const v = ensureNetClearance(ball, solveByApex(ball, target, 6.2 + rng() * 1.2), target);
+  const v = ensureNetClearance(ball, solveByApex(ball, target, tempo.serve + rng() * 0.8), target);
   return { fundamental: "saque", part: "pe", anim: "kick", velocity: v, spin: 3, name: "Saque", target };
 }
 

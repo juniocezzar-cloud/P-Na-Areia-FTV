@@ -26,6 +26,8 @@ FILES = {
     # deslocamento e base de espera
     "Goalkeeper_Idle": "Ready", "Left_Strafe": "StrafeL", "Right_Strafe": "StrafeR",
     "Left_Turn": "TurnL", "Right_Turn": "TurnR",
+    # queda depois do shark (levantar deitado de costas) e mergulho do defensor
+    "Getting_Up": "GetUp", "Stumbling": "Dive",
 }
 
 def find(name):

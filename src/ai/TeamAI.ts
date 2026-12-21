@@ -1,9 +1,9 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
-import { AI_LEVELS, PLAYER, type Difficulty } from "../config/gameplay";
+import { AI_LEVELS, BLOCK, PHYSICS, PLAYER, type Difficulty } from "../config/gameplay";
 import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
 import type { MatchRules } from "../match/MatchRules";
 import type { PlayerCommand } from "../player/PlayerCommand";
-import type { PlayerState } from "../player/PlayerState";
+import { isDown, type PlayerState } from "../player/PlayerState";
 import { bodyYAt, contactPreview, touchLead } from "../player/Skills";
 
 /**
@@ -37,7 +37,12 @@ export class TeamAI {
   /** Informação de depuração (quem vai na bola e onde). */
   debug: { chaser: number | null; px: number; pz: number; t: number } = { chaser: null, px: 0, pz: 0, t: 0 };
 
-  constructor(public team: TeamId, difficulty: Difficulty, private rng: () => number) {
+  /** Quem fica na rede para bloquear quando o adversário está com a bola. */
+  private blockerId: number | null = null;
+  /** Erro de tempo do bloqueio neste ataque (s); null = ainda não sorteado. */
+  private blockErr: number | null = null;
+
+  constructor(public team: TeamId, private difficulty: Difficulty, private rng: () => number) {
     this.level = AI_LEVELS[difficulty];
   }
 
@@ -65,6 +70,7 @@ export class TeamAI {
       this.reactionTimer = rules.touchTeam === this.team ? 0.05 : this.level.reaction;
       this.willMiss = this.rng() < this.level.miss;
       this.touchHeight = this.pickTouchHeight(rules.touchTeam === this.team ? rules.touches : 0);
+      this.blockErr = null;
     }
     this.reactionTimer -= dt;
 
@@ -96,12 +102,13 @@ export class TeamAI {
     if (comingToUs && pred) {
       let best = Infinity;
       for (const p of mine) {
-        if (!rules.canTouch(p.id, this.team)) continue;
+        if (!rules.canTouch(p.id, this.team) || isDown(p)) continue;
         const d = Math.hypot(p.x - pred.x, p.z - pred.z) - (p.id === this.lastChaser ? 0.7 : 0);
         if (d < best) { best = d; chaser = p; }
       }
     }
     this.lastChaser = chaser?.id ?? null;
+    if (ballOnOurSide || comingToUs) this.blockerId = null;
 
     this.debug = { chaser: chaser?.id ?? null, px: pred?.x ?? 0, pz: pred?.z ?? 0, t: pred?.t ?? 0 };
     for (const p of mine) {
@@ -148,11 +155,53 @@ export class TeamAI {
             this.moveTo(p, cmd, side * 3.2, p.slot === 0 ? -1.8 : 1.8, 0.4);
           }
         } else {
-          // Defesa: cada um cobre metade da quadra
-          this.moveTo(p, cmd, side * 4.6, p.slot === 0 ? -2.1 : 2.1, 0.4);
+          this.defend(p, cmd, mine, ball, ballVel, rules);
         }
       }
     }
+  }
+
+  /**
+   * Defesa como no futevôlei de alto nível: um colado na rede para bloquear (acompanha o atacante)
+   * e o outro no fundo, cobrindo a diagonal.
+   */
+  private defend(p: PlayerState, cmd: PlayerCommand, mine: PlayerState[], ball: Vec3Like, v: Vec3Like, rules: MatchRules): void {
+    const side = teamSide(this.team);
+    // Onde o adversário deve atacar: a bola descendo a ~2,3 m no lado dele.
+    const hit = v.y < 0.5 ? predictAtHeight(ball, v, 2.3) : null;
+    const hitOpp = hit && Math.sign(hit.x) === -side ? hit : null;
+    const atkZ = clampZ(hitOpp ? hitOpp.z : ball.z, 3.2);
+    const up = mine.filter((q) => !isDown(q));
+    if (up.length < 2) {
+      // Sozinho (o parceiro está na areia): fica no meio-fundo.
+      this.moveTo(p, cmd, side * 4.2, atkZ * 0.3, 0.4);
+      return;
+    }
+    // O mais perto da rede vai bloquear (com folga para o mesmo não ficar trocando).
+    const score = (q: PlayerState) => Math.abs(q.x) - (q.id === this.blockerId ? 1.0 : 0);
+    const net = score(up[0]) <= score(up[1]) ? up[0] : up[1];
+    this.blockerId = net.id;
+    if (p.id === net.id) {
+      this.moveTo(p, cmd, side * 0.75, atkZ, 0.25);
+      this.planBlockJump(p, cmd, rules, hitOpp);
+    } else {
+      this.moveTo(p, cmd, side * 4.9, clampZ(-atkZ * 0.5, 2.3), 0.4);
+    }
+  }
+
+  /** Pula junto com o atacante: o ápice do pulo coincide com a bola chegando na rede. */
+  private planBlockJump(p: PlayerState, cmd: PlayerCommand, rules: MatchRules, hit: { t: number; x: number; z: number } | null): void {
+    if (!p.onGround || !hit) return;
+    // O ataque costuma ser o 3º toque do adversário.
+    if (rules.touchTeam === this.team || rules.touchTeam === null || rules.touches < 2) return;
+    if (Math.abs(hit.x) > 2.6 || Math.abs(hit.z - p.z) > 1.4 || Math.abs(p.x) > 1.3) return;
+    if (this.blockErr === null) {
+      // Às vezes erra o tempo do bloqueio (pula cedo ou tarde demais).
+      this.blockErr = this.rng() < BLOCK.aiSuccess[this.difficulty] ? 0 : (this.rng() < 0.5 ? -1 : 1) * (0.2 + this.rng() * 0.15);
+    }
+    const apex = PLAYER.jumpVelocity / PHYSICS.gravity;
+    // A bola leva ~0,1 s do pé do atacante até a rede: pula um pouco antes do contato dele.
+    if (hit.t <= apex - 0.08 + this.blockErr) cmd.jump = true;
   }
 
   /** Pula no tempo certo para cabecear a levantada perto do ápice do pulo. */
@@ -189,6 +238,9 @@ export class TeamAI {
     }
     // Defensores perto da rede: bola no fundo. Defensores no fundo: pingo curto às vezes.
     const avgX = opp.reduce((a, o) => a + Math.abs(o.x), 0) / Math.max(1, opp.length);
+    // Um na rede e outro no fundo: às vezes o pingo por cima do bloqueio, no buraco entre os dois.
+    const atNet = opp.filter((o) => Math.abs(o.x) < 1.8).length, deepN = opp.filter((o) => Math.abs(o.x) > 3.5).length;
+    if (atNet === 1 && deepN === 1 && this.rng() < 0.3) return { aimZ: best, aimDepth: 0.45 + this.rng() * 0.4, kind: "pingo" };
     if (avgX > 4.2 && this.rng() < 0.45) return { aimZ: best, aimDepth: this.rng() * 0.5, kind: "pingo" };
     const deep = avgX < 5;
     return { aimZ: best, aimDepth: deep ? 0.8 + this.rng() * 0.2 : 0.15 + this.rng() * 0.45, kind: "attack" };

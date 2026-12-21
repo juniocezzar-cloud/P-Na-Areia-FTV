@@ -5,7 +5,7 @@ import { Ball } from "../ball/Ball";
 import { TeamAI } from "../ai/TeamAI";
 import { CameraRig } from "../camera/CameraRig";
 import { COURT, teamSide, type TeamId } from "../config/court";
-import { PLAYER, type Difficulty } from "../config/gameplay";
+import { BLOCK, PLAYER, TEMPO, type Difficulty, type Tempo } from "../config/gameplay";
 import { Court } from "../court/Court";
 import { InputManager } from "../input/InputManager";
 import { KeyboardInput } from "../input/KeyboardInput";
@@ -15,7 +15,7 @@ import { CapsulePlayerView } from "../player/CapsulePlayerView";
 import { GltfPlayerView } from "../player/GltfPlayerView";
 import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
-import { createPlayerState, type PlayerState } from "../player/PlayerState";
+import { createPlayerState, isDown, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
 import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
@@ -36,7 +36,28 @@ import type { SoundSystem } from "../audio/Sound";
 
 
 /** Tempo do início do chute do saque até o pé tocar a bola (casa com a animação "serve"). */
-const SERVE_SWING_TIME = 0.3;
+/**
+ * Saque com corrida (Soccer Penalty Kick): o sacador fica ~2 m atrás da bola, um pouco à esquerda,
+ * e dá dois passos até chutar. [tempo no clipe (s), à frente (m), à direita (m)] do quadril, medidos no arquivo.
+ */
+const SERVE_RUN: Array<[number, number, number]> = [[0.33, 0.67, 0.25], [0.5, 1.14, 0.39], [0.67, 1.72, 0.47], [0.83, 2.09, 0.55], [1.0, 2.48, 0.63], [1.17, 2.78, 0.68]];
+const SERVE_FROM = 0.33, SERVE_CONTACT = 0.8, SERVE_SPEED = 1.1, SERVE_FOLLOW_END = 1.1;
+const SERVE_SWING_TIME = (SERVE_CONTACT - SERVE_FROM) / SERVE_SPEED;
+function serveRunAt(ct: number): [number, number] {
+  const r = SERVE_RUN;
+  if (ct <= r[0][0]) return [r[0][1], r[0][2]];
+  for (let i = 0; i < r.length - 1; i++) {
+    const [t0, f0, s0] = r[i], [t1, f1, s1] = r[i + 1];
+    if (ct <= t1) { const u = (ct - t0) / (t1 - t0); return [f0 + (f1 - f0) * u, s0 + (s1 - s0) * u]; }
+  }
+  const l = r[r.length - 1];
+  return [l[1], l[2]];
+}
+const [RUN_F0, RUN_R0] = serveRunAt(SERVE_FROM);
+const [RUN_FC, RUN_RC] = serveRunAt(SERVE_CONTACT);
+/** No contato o pé está 0,83 m à frente e 0,2 m à direita do quadril: daí a distância da bola no início da corrida. */
+const SERVE_BACK = RUN_FC - RUN_F0 + 0.83;
+const SERVE_LEFT = RUN_RC - RUN_R0 + 0.2;
 
 export interface MatchOptions {
   target: 12 | 18;
@@ -179,6 +200,7 @@ export class Game {
 
   start(opts: MatchOptions): void {
     this.ais = [new TeamAI(0, "normal", this.rng), new TeamAI(1, opts.difficulty, this.rng)];
+    this.tempo = TEMPO[opts.difficulty];
     this.controlledId = 0;
     this.manualSwitchLock = false;
     this.userPaused = false;
@@ -315,7 +337,9 @@ export class Game {
     }
     const server = this.players.find((p) => p.team === team && p.slot === slot)!;
     if (team === 0 && this.control === "auto") this.controlledId = server.id;
-    this.ball.hold({ x: server.x - teamSide(team) * 0.35, y: 0.11, z: server.z });
+    this.serveRun = null;
+    this.serveSwing = null;
+    this.placeServer(server);
   }
 
   private update(dt: number): void {
@@ -349,14 +373,17 @@ export class Game {
     const ph = this.rules.phase, st = this.rules.servingTeam;
     for (const p of this.players) p.ready = ph === "jogo" || (ph === "saque" && !(p.team === st && p.slot === this.rules.server[st]));
     for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt, 1, this.ball.position);
+    this.updateServeRun(dt);
 
     if (this.rules.phase !== "saque" && this.serveMeter !== null) { this.serveMeter = null; this.hud.servePower(null); }
     if (this.rules.phase === "saque") { this.handleServe(human); this.updateServeSwing(dt); }
-    else if (this.rules.phase === "jogo") { this.updateTouchSwing(dt); this.handleContacts(human); }
+    else if (this.rules.phase === "jogo") { this.updateTouchSwing(dt); this.handleBlock(); this.handleContacts(human); }
     else if (this.touchSwing) this.updateTouchSwing(dt);
 
     this.ballSounds(dt);
     this.rules.update(dt, this.ball.position, this.ball.velocity.y);
+    const bp = this.ball.position;
+    this.prevBall.x = bp.x; this.prevBall.y = bp.y; this.prevBall.z = bp.z;
     this.updateMarkers(dt, human);
 
     this.syncViews(dt);
@@ -364,6 +391,9 @@ export class Game {
     this.trackPerformance(dt);
     this.hud.update(this.rules.snapshot(), dt, this.fpsAvg, this.quality.level);
   }
+
+  /** Ritmo da partida (altura das bolas), pela dificuldade escolhida. */
+  private tempo: Tempo = TEMPO.normal;
 
   /** Tempo desde que a barra de força do saque foi ligada (null = desligada). */
   private serveMeter: number | null = null;
@@ -378,9 +408,7 @@ export class Game {
     const team = this.rules.servingTeam;
     const server = this.players.find((p) => p.team === team && p.slot === this.rules.server[team])!;
     const side = teamSide(team);
-    server.x = this.rules.serverSpot(team).x;
-    faceTowards(server, 0, server.z * 0.5, true);
-    this.ball.hold({ x: server.x - side * 0.35, y: 0.11, z: server.z });
+    if (!this.serveRun) this.placeServer(server);
     const isHuman = server.id === this.controlledId && team === 0 && !this.autoplay;
     // Barra de força: 1º toque liga a barra (ela vai e volta), 2º toque trava a força e saca.
     if (isHuman && this.serveMeter !== null) {
@@ -402,7 +430,39 @@ export class Game {
     this.hud.servePower(null);
     const aimZ = isHuman ? human.moveZ : this.ais[team].decisions.get(server.id)?.aimZ ?? 0;
     this.serveSwing = { t: SERVE_SWING_TIME, power, aimZ, isHuman };
+    // Corrida: de frente para a rede, à frente = (−lado, 0) e à direita = (0, lado).
+    this.serveRun = { p: server, x0: server.x, z0: server.z, fx: -side, rz: side, e: 0 };
     setAnim(server, "serve", SERVE_SWING_TIME);
+  }
+
+  /** Bola parada na areia, no ponto do saque; o sacador fica atrás dela (um pouco à esquerda) para a corrida. */
+  private serveBall = { x: 0, z: 0 };
+
+  private placeServer(server: PlayerState): void {
+    const side = teamSide(server.team);
+    const spot = this.rules.serverSpot(server.team);
+    this.serveBall = { x: spot.x - side * 0.35, z: server.z + side * SERVE_LEFT };
+    server.x = this.serveBall.x + side * SERVE_BACK;
+    server.facing = server.targetFacing = -side * Math.PI / 2;
+    this.ball.hold({ x: this.serveBall.x, y: 0.11, z: this.serveBall.z });
+  }
+
+  /** Corrida do saque em andamento: o corpo anda junto com os passos da animação (e segue um pouco depois do chute). */
+  private serveRun: { p: PlayerState; x0: number; z0: number; fx: number; rz: number; e: number } | null = null;
+
+  private updateServeRun(dt: number): void {
+    const r = this.serveRun;
+    if (!r) return;
+    r.e += dt;
+    const ct = Math.min(SERVE_FOLLOW_END, SERVE_FROM + r.e * SERVE_SPEED);
+    const [f, s] = serveRunAt(ct);
+    r.p.x = r.x0 + r.fx * (f - RUN_F0);
+    r.p.z = r.z0 + r.rz * (s - RUN_R0);
+    r.p.vx = r.p.vz = 0;
+    if (ct >= SERVE_FOLLOW_END) {
+      this.serveRun = null;
+      if (this.rules.phase !== "saque") r.p.locked = false;
+    }
   }
 
   /** Chute do saque em andamento: espera o pé chegar na bola. */
@@ -417,13 +477,14 @@ export class Game {
     this.serveSwing = null;
     const team = this.rules.servingTeam;
     const server = this.players.find((p) => p.team === team && p.slot === this.rules.server[team])!;
-    const side = teamSide(team);
     const err = sw.isHuman ? 0.8 : this.ais[team].errorScale;
-    const from = { x: server.x - side * 0.35, y: 0.25, z: server.z };
-    const res = planServe(team, from, sw.aimZ, err, this.rng, sw.power);
+    const from = { x: this.serveBall.x, y: 0.25, z: this.serveBall.z };
+    const res = planServe(team, from, sw.aimZ, err, this.rng, sw.power, this.tempo);
     this.ball.launch(from, res.velocity, res.spin);
+    this.fromServe = true;
     this.sound?.contact("pe", Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
-    server.locked = false;
+    // (o sacador continua preso só até o fim da passada; quem solta é a corrida)
+    if (!this.serveRun) server.locked = false;
     server.cooldown = PLAYER.actionCooldown;
     this.rules.onServe(server.id, from.x);
   }
@@ -466,6 +527,57 @@ export class Game {
     sw.after();
   }
 
+  /** Bola do quadro anterior: o bloqueio varre o caminho entre os dois quadros (bolas de ataque são rápidas). */
+  private prevBall = { x: 0, y: 0, z: 0 };
+  /** A bola em jogo saiu do saque (saque não pode ser bloqueado). */
+  private fromServe = false;
+
+  /**
+   * Bloqueio: um defensor no ar, colado na rede, com a bola do adversário passando pelo corpo
+   * (do quadril à cabeça, acima da altura da rede). Conta como toque da dupla que bloqueou.
+   */
+  private handleBlock(): void {
+    const last = this.rules.touchTeam;
+    if (this.touchSwing || this.fromServe || last === null) return;
+    const a = this.prevBall, b = this.ball.position, v = this.ball.velocity;
+    if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 3) return; // bola "teletransportada" (saque, reposição)
+    for (const p of this.players) {
+      if (p.team === last || p.onGround || isDown(p) || Math.abs(p.x) > 1.5) continue;
+      const side = teamSide(p.team);
+      if (v.x * side <= 0) continue; // a bola precisa estar vindo para o lado dele
+      for (let i = 1; i <= 6; i++) {
+        const u = i / 6;
+        const x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, z = a.z + (b.z - a.z) * u;
+        const rel = y - p.y;
+        if (Math.abs(x - p.x) < BLOCK.zoneX && Math.abs(z - p.z) < BLOCK.zoneZ && rel > BLOCK.minRel && rel < BLOCK.maxRel
+          && y > COURT.netHeight - 0.15) {
+          this.block(p, { x, y, z }, v, rel);
+          return;
+        }
+      }
+    }
+  }
+
+  private block(p: PlayerState, at: Vec3Like, v: Vec3Like, rel: number): void {
+    const side = teamSide(p.team);
+    const legal = this.rules.onTouch(p.id, p.team);
+    this.fromServe = false;
+    const r = () => this.rng();
+    const speed = Math.hypot(v.x, v.z);
+    // Bloqueio "seco" volta para o lado do atacante; o amortecido sobe no lado de quem bloqueou (o parceiro joga).
+    const stuff = r() < BLOCK.stuff;
+    const nv = stuff
+      ? { x: -side * (1.2 + speed * 0.15 + r()), y: 0.6 + r() * 1.6, z: v.z * 0.2 + (r() * 2 - 1) * 1.2 }
+      : { x: side * (1.6 + r() * 1.6), y: 4.4 + r() * 1.2, z: (r() * 2 - 1) * 1.0 };
+    const head = rel > 1.45;
+    if (head) setAnim(p, "touch_cabeca");
+    this.ball.launch(at, nv, 0);
+    this.sound?.contact(head ? "cabeca" : "peito", speed);
+    if (!legal) return;
+    this.hud.shot(stuff ? "Bloqueio!" : "Bloqueio amortecido", p.team, stuff);
+    if (stuff) this.sound?.ooh();
+  }
+
   private handleContacts(human: PlayerCommand): void {
     if (this.touchSwing) return;
     const now = this.ball.position, bv0 = this.ball.velocity;
@@ -482,7 +594,7 @@ export class Game {
       else if (!p.pendingAction) p.reachTime += this.engine.getDeltaTime() / 1000;
     }
     for (const p of this.players) {
-      if (!p.pendingAction || p.cooldown > 0) continue;
+      if (!p.pendingAction || p.cooldown > 0 || isDown(p)) continue;
       const rel = ballInReach(at(p), ball);
       if (rel === null) continue;
 
@@ -491,6 +603,7 @@ export class Game {
       p.cooldown = PLAYER.actionCooldown;
       const before = this.rules.touchesBefore(p.team);
       const legal = this.rules.onTouch(p.id, p.team);
+      this.fromServe = false;
       const partner = this.players.find((o) => o.team === p.team && o.id !== p.id)!;
       const isHuman = p.id === this.controlledId && p.team === 0 && !this.autoplay;
       const decision = this.ais[p.team].decisions.get(p.id);
@@ -513,6 +626,7 @@ export class Game {
         quality: timing.quality,
         errorScale: isHuman ? 0.85 : this.ais[p.team].errorScale,
         rng: this.rng,
+        tempo: this.tempo,
       });
       // O golpe começa agora (preparo) e a bola sai no contato, conduzida até a parte do corpo.
       const lead = leadNow;
@@ -604,6 +718,8 @@ export class Game {
       this.controlledId = other.id;
       return;
     }
+    // Caído na areia (depois do shark): o parceiro assume.
+    if (isDown(current) && !isDown(other)) { this.controlledId = other.id; return; }
     const pred = predictAtHeight(this.ball.position, this.ball.velocity, 1.0);
     if (!pred || pred.x > 0 || pred.x < -(COURT.halfLength + 3)) return;
     if (!this.rules.canTouch(other.id, 0)) return;

@@ -63,7 +63,10 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 
 - **Mira:** quando é a vez da sua dupla atacar, aparecem dois alvos na quadra adversária (amarelo = ataque, roxo = pingo). O joystick move a mira: para os lados escolhe **paralela** ou **diagonal**, e para frente manda a bola mais **no fundo**. O nome do golpe aparece na tela (ex.: "Shark attack na diagonal no fundo").
 - **Timing:** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
-- **Saque com barra de força:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
+- **Saque com barra de força:** é um chute com a bola parada na areia, com corrida de dois passos (o sacador espera atrás da bola, um pouco à esquerda). Aperte TOQUE ou ATAQUE uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
+- **Bloqueio:** quando o adversário vai atacar, a dupla se divide como no futevôlei de alto nível: um fica colado na rede e o outro no fundo, na diagonal. Pule (PULO) perto da rede junto com o atacante: se a bola bater no seu corpo (do quadril à cabeça, acima da rede), é bloqueio. O bloqueio seco devolve a bola para o lado de lá; o amortecido sobe no seu lado para o parceiro jogar. O bloqueio conta como um toque da dupla, e o saque não pode ser bloqueado.
+- **Depois do shark** o atacante cai de costas na areia e leva ~1,8 s para levantar; o parceiro assume a jogada.
+- **Ritmo:** as bolas de recepção e levantada são mais baixas e rápidas no nível difícil (perto do futevôlei profissional, ~1 s entre toques) e mais altas no fácil (`TEMPO` em `src/config/gameplay.ts`).
 - Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
 - A câmera começa na **panorâmica** (visão de transmissão, com a quadra inteira). O botão 🎥 troca para a terceira pessoa.
 
@@ -73,6 +76,7 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 - Pontos corridos: toda jogada vale ponto. Quem ganha o ponto saca; ao recuperar o saque, a dupla alterna o sacador.
 - Até 3 toques por dupla. O mesmo jogador não pode tocar duas vezes seguidas.
 - Faltas: bola fora, 4 toques, dois toques seguidos, bola por baixo da rede ou por fora das antenas.
+- Bloqueio conta como toque (como no vôlei de praia); saque não pode ser bloqueado.
 - Sets de **12 ou 18 pontos**, com 2 pontos de vantagem; partida de **1 set ou melhor de 3** (escolha nas Opções).
 
 ## Como rodar no computador
@@ -200,7 +204,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Com a bola em jogo, o jogador parado fica na base de espera (Goalkeeper Idle), anda de lado de frente para a rede (Left/Right Strafe) e gira no lugar com passinhos (Left/Right Turn, sem a rotação do quadril: quem gira é o jogo). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
+O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Com a bola em jogo, o jogador parado fica na base de espera (Goalkeeper Idle), anda de lado de frente para a rede (Left/Right Strafe) e gira no lugar com passinhos (Left/Right Turn, sem a rotação do quadril: quem gira é o jogo). Depois do shark, o trecho da cambalhota do Stumbling faz a queda de costas e o Getting Up faz o levantar. No saque, o jogo anda com o boneco junto com os passos da corrida do pênalti (tabela `SERVE_RUN` em `src/core/Game.ts`). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
 
 ### Arena
 

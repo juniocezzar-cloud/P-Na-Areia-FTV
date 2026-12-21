@@ -1,7 +1,7 @@
 import { COURT, teamSide } from "../config/court";
 import { PHYSICS, PLAYER } from "../config/gameplay";
 import type { PlayerCommand } from "./PlayerCommand";
-import type { PlayerAnim, PlayerState } from "./PlayerState";
+import { isDown, type PlayerAnim, type PlayerState } from "./PlayerState";
 
 /**
  * Movimento do jogador (cinemático, sem Havok): corrida, pulo e limites de quadra.
@@ -13,6 +13,10 @@ const TURN_RATE = 11;
 const TURN_STEP_RATE = 6.5;
 /** A partir deste ângulo (rad) o giro parado vira um giro com passos. */
 const TURN_STEP_MIN = 0.8;
+/** Shark: depois do contato o corpo continua a cambalhota e cai de costas na areia, depois levanta. */
+const SHARK_FALL_AT = 0.42;
+const FALL_TIME = 0.75;
+const GETUP_TIME = 1.1;
 
 /**
  * @param look ponto que o jogador acompanha quando está parado (a bola).
@@ -32,7 +36,7 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   let mx = cmd.moveX, mz = cmd.moveZ;
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
-  if (s.locked) { mx = 0; mz = 0; }
+  if (s.locked || isDown(s)) { mx = 0; mz = 0; }
   const control = s.onGround ? 1 : 0.35;
   const maxSpeed = PLAYER.runSpeed * speedFactor;
   const tx = mx * maxSpeed, tz = mz * maxSpeed;
@@ -41,7 +45,7 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   s.vz += (tz - s.vz) * k;
 
   // Pulo
-  if (cmd.jump && s.onGround && !s.locked) {
+  if (cmd.jump && s.onGround && !s.locked && !isDown(s)) {
     s.vy = PLAYER.jumpVelocity;
     s.onGround = false;
   }
@@ -70,7 +74,8 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   const wasStrafe = s.anim === "strafe_l" || s.anim === "strafe_r";
   const strafing = s.ready && s.onGround && speed > 0.6 && Math.abs(s.vz) > speed * (wasStrafe ? 0.7 : 0.85);
   const standing = s.anim === "idle" || s.anim === "ready" || s.anim === "turn_l" || s.anim === "turn_r";
-  if (backing || strafing) s.targetFacing = netFacing;
+  if (isDown(s)) s.targetFacing = s.facing;
+  else if (backing || strafing) s.targetFacing = netFacing;
   else if (speed > 0.6) s.targetFacing = Math.atan2(s.vx, s.vz);
   else if (look && !s.locked && standing && Math.hypot(look.x - s.x, look.z - s.z) > 0.4) {
     // Parado: o corpo acompanha a bola, como um jogador em base de espera.
@@ -85,7 +90,10 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   // Animação (as de toque têm prioridade até acabarem)
   s.animTime += dt;
   // Golpes têm prioridade até o fim do movimento (cada um tem a sua duração).
-  const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" || s.anim === "shark" ? 0.62 : s.anim.startsWith("touch_") ? 0.6 : s.anim === "celebrate" ? 0.45 : 0;
+  if (s.anim === "shark" && s.animTime > SHARK_FALL_AT) { s.anim = "fall"; s.animTime = 0; }
+  else if (s.anim === "fall" && s.animTime > FALL_TIME && s.onGround) { s.anim = "getup"; s.animTime = 0; }
+  const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" || s.anim === "shark" ? 0.62 : s.anim.startsWith("touch_") ? 0.6
+    : s.anim === "celebrate" ? 0.45 : s.anim === "fall" ? Infinity : s.anim === "getup" ? GETUP_TIME : 0;
   if (s.animTime > hold) {
     const moving = speed > (s.anim === "run" || s.anim === "run_back" || wasStrafe ? 0.6 : 0.8);
     // Lado do passo em relação ao corpo: direita = (cos f, -sen f) no plano x/z.
