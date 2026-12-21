@@ -430,24 +430,9 @@ export class Game {
     this.ball.updateVisuals();
   }
 
-  private measureTimer = 0;
-
-  /** Onde começam (da esquerda) os botões de ação na tela, de -1 a 1; 1 se não há botões. */
-  private buttonsLeftNdc(): number {
-    let left = Infinity;
-    for (const el of document.querySelectorAll<HTMLElement>(".action-pad .pingo, .action-pad .attack")) {
-      const r = el.getBoundingClientRect();
-      if (r.width > 0) left = Math.min(left, r.left);
-    }
-    const w = window.innerWidth || 1;
-    return left === Infinity ? 1 : (left / w) * 2 - 1;
-  }
-
   private cameraUpdate(dt: number): void {
     const p = this.players[this.controlledId];
     const aspect = this.engine.getRenderWidth() / Math.max(1, this.engine.getRenderHeight());
-    this.measureTimer -= dt;
-    if (this.measureTimer <= 0) { this.measureTimer = 0.5; this.cameraRig.setSafeRight(this.buttonsLeftNdc()); }
     this.cameraRig.update(dt, 0, p, this.ball.position, aspect);
   }
 

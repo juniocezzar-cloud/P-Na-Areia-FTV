@@ -4,12 +4,16 @@ import type { Scene } from "@babylonjs/core/scene";
 import { teamSide, type TeamId } from "../config/court";
 import type { Vec3Like } from "../ball/BallState";
 
-/** Direção (normalizada) do centro da quadra até a câmera panorâmica: alta e de lado. */
-const PANO_DIR = (() => { const y = 10.5, z = -11.8, l = Math.hypot(y, z); return { y: y / l, z: z / l }; })();
-/** Quanto a panorâmica acompanha a bola no comprimento (m). Pouco, para nunca cortar a outra quadra. */
-const FOLLOW_MAX = 1.2;
-/** Meia quadra com folga para as linhas e os jogadores fora dela (m). */
-const COURT_FIT = { x: 9.6, z: 5.0 };
+/** Direção (normalizada) do centro da quadra até a câmera panorâmica: de lado, ~29° acima, como na TV. */
+const PANO_DIR = (() => { const y = 6.6, z = -12, l = Math.hypot(y, z); return { y: y / l, z: z / l }; })();
+/** Quanto a panorâmica acompanha a bola no comprimento (m). */
+const FOLLOW_MAX = 2;
+/**
+ * Enquadramento estilo transmissão: a linha de FUNDO (lado da arquibancada) ocupa a largura da tela
+ * e a linha lateral de perto fica rente à parte de baixo. Os cantos de perto podem sair da tela.
+ */
+const FAR_LINE = { x: 9.4, z: 4.6 };
+const NEAR_LINE_Z = -4.7;
 
 export type CameraMode = "terceira" | "panoramica";
 
@@ -41,16 +45,6 @@ export class CameraRig {
     return this.mode;
   }
 
-  /**
-   * Borda direita livre da tela, de -1 a 1 (1 = tela toda). No celular os botões ocupam a direita,
-   * então a panorâmica desloca a quadra para a esquerda para nada ficar escondido atrás deles.
-   */
-  setSafeRight(ndc: number): void {
-    const v = Math.max(0.2, Math.min(1, ndc));
-    if (Math.abs(v - this.safeRight) > 0.01) { this.safeRight = v; this.fitAspect = -1; }
-  }
-  private safeRight = 1;
-
   update(dt: number, team: TeamId, player: Vec3Like, ball: Vec3Like, aspect: number): void {
     const side = teamSide(team); // -1 time A
     if (this.mode === "terceira") {
@@ -66,9 +60,9 @@ export class CameraRig {
     } else {
       // Visão de transmissão: alta, lateral, com a quadra inteira e os 4 jogadores na tela.
       // Acompanha um pouco a bola no comprimento, sem perder a quadra de vista.
-      const fov = aspect < 1.6 ? 0.92 : 0.86;
+      const fov = aspect < 1.6 ? 0.9 : 0.8;
       const s = this.panoramicScale(aspect, fov);
-      const follow = Math.max(-FOLLOW_MAX, Math.min(FOLLOW_MAX, ball.x * 0.12 + player.x * 0.05)) + this.fitShift;
+      const follow = Math.max(-FOLLOW_MAX, Math.min(FOLLOW_MAX, ball.x * 0.18 + player.x * 0.08));
       this.desiredPos.set(follow, PANO_DIR.y * s, 0.3 + PANO_DIR.z * s);
       this.desiredLook.set(follow, 0, 0.3);
       this.camera.fov = fov;
@@ -82,12 +76,12 @@ export class CameraRig {
   }
 
   private fitAspect = -1;
-  private fitScale = 15.8;
-  private fitShift = 0;
+  private fitScale = 15;
 
   /**
-   * Distância da câmera panorâmica para caber a quadra INTEIRA (as duas metades, com folga e
-   * os jogadores em pé) em qualquer formato de tela, sem passar por baixo do placar.
+   * Distância da panorâmica para o formato da tela: a mais perto possível em que a linha de fundo
+   * (com os jogadores em pé) cabe na largura, a linha de perto não passa da parte de baixo
+   * e nada fica atrás do placar.
    */
   private panoramicScale(aspect: number, fov: number): number {
     if (Math.abs(aspect - this.fitAspect) < 0.01) return this.fitScale;
@@ -97,36 +91,27 @@ export class CameraRig {
     const d = f.y; let ux = -f.x * d, uy = 1 - f.y * d, uz = -f.z * d;
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
     const rx = f.y * uz - f.z * uy, ry = f.z * ux - f.x * uz, rz = f.x * uy - f.y * ux;
-    const hx = COURT_FIT.x + FOLLOW_MAX, hz = COURT_FIT.z;
-    const pts: [number, number, number][] = [];
-    for (const x of [-hx, hx]) for (const z of [-hz, hz]) for (const y of [0, 2.4]) pts.push([x, y, z - 0.3]);
-    const xr = this.safeRight - 0.03, xl = -0.96;
-    const fits = (sc: number, shift: number): boolean => {
-      for (const [x, y, z] of pts) {
-        // ponto relativo à câmera (que fica em centro - f * sc, deslocada `shift` no comprimento)
-        const cx = x - shift + f.x * sc, cy = y + f.y * sc, cz = z + f.z * sc;
-        const depth = cx * f.x + cy * f.y + cz * f.z;
-        if (depth <= 0.5) return false;
-        // Babylon usa mão esquerda: a direita da tela é o oposto deste produto vetorial
-        const sx = -(cx * rx + cy * ry + cz * rz) / depth / (t * aspect);
-        const sy = (cx * ux + cy * uy + cz * uz) / depth / t;
-        if (sx > xr || sx < xl || sy > 0.6 || sy < -0.97) return false;
-      }
-      return true;
+    const LOOK_Z = 0.3;
+    const project = (x: number, y: number, z: number, sc: number): [number, number] | null => {
+      const cx = x + f.x * sc, cy = y + f.y * sc, cz = z - LOOK_Z + f.z * sc;
+      const depth = cx * f.x + cy * f.y + cz * f.z;
+      if (depth <= 0.5) return null;
+      // Babylon usa mão esquerda: a direita da tela é o oposto deste produto vetorial
+      return [-(cx * rx + cy * ry + cz * rz) / depth / (t * aspect), (cx * ux + cy * uy + cz * uz) / depth / t];
     };
-    // Procura o deslocamento lateral que deixa a câmera mais perto (quadra maior na tela).
-    let best = 60, bestShift = 0;
-    for (let i = 0; i <= 24; i++) {
-      const shift = i * 0.25;
-      let lo = 6, hi = 60;
-      if (!fits(hi, shift)) continue;
-      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (fits(m, shift)) hi = m; else lo = m; }
-      if (hi < best - 0.01) { best = hi; bestShift = shift; }
-    }
+    const fits = (sc: number): boolean => {
+      for (const x of [-FAR_LINE.x, FAR_LINE.x]) for (const y of [0, 2.2]) {
+        const p = project(x, y, FAR_LINE.z, sc);
+        if (!p || Math.abs(p[0]) > 0.98 || p[1] > 0.6) return false;
+      }
+      const near = project(0, 0, NEAR_LINE_Z, sc);
+      return !!near && near[1] >= -0.9;
+    };
+    let lo = 5, hi = 60;
+    for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
     this.fitAspect = aspect;
-    this.fitScale = best;
-    this.fitShift = bestShift;
-    return best;
+    this.fitScale = hi;
+    return hi;
   }
 
   /** Direção "frente" da câmera no chão (para converter o joystick). */
