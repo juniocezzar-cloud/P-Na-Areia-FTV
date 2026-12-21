@@ -6,13 +6,13 @@ const DIFF_LABEL = { facil: "Fácil", normal: "Normal", dificil: "Difícil" } as
 
 /**
  * Menu principal, por cima de uma partida CPU × CPU rodando ao fundo.
- * Cartões: partida rápida, assistir, treino e copa (em breve) e opções.
+ * Cartões: partida rápida, treino e copa (em breve) e opções.
  */
 export class MainMenu {
   private el: HTMLDivElement;
   private info: HTMLElement;
 
-  constructor(parent: HTMLElement, handlers: { play: () => void; watch: () => void; options: () => void }, showIosTip: boolean) {
+  constructor(parent: HTMLElement, handlers: { play: () => void; options: () => void }, showIosTip: boolean) {
     this.el = document.createElement("div");
     this.el.className = "menu hidden";
     this.el.innerHTML = `
@@ -27,9 +27,6 @@ export class MainMenu {
         <button class="card c-play" data-start>
           <span class="ico">⚡</span><b>Partida rápida</b><small data-info></small>
         </button>
-        <button class="card c-watch" data-watch>
-          <span class="ico">📺</span><b>Assistir</b><small>CPU × CPU</small>
-        </button>
         <button class="card c-train soon" disabled>
           <span class="ico">🎯</span><b>Treino</b><small>Saque, recepção e ataque</small><em>em breve</em>
         </button>
@@ -37,12 +34,12 @@ export class MainMenu {
           <span class="ico">🏆</span><b>Copa</b><small>Mata-mata com 8 duplas</small><em>em breve</em>
         </button>
       </div>
+      <div class="now-playing hidden" data-np></div>
       ${showIosTip ? `<p class="tip">📲 Tela cheia no iPhone: <b>Compartilhar</b> ⬆️ → <b>Adicionar à Tela de Início</b>, e abra pelo ícone.</p>` : ""}
       <p class="small keys">Computador: WASD/setas movem, Espaço pula, J toque, K ataque, L pingo, Q troca, C câmera, P pausa.</p>`;
     parent.appendChild(this.el);
     this.info = this.el.querySelector("[data-info]")!;
     this.el.querySelector("[data-start]")!.addEventListener("click", handlers.play);
-    this.el.querySelector("[data-watch]")!.addEventListener("click", handlers.watch);
     this.el.querySelector("[data-options]")!.addEventListener("click", handlers.options);
   }
 
@@ -50,6 +47,13 @@ export class MainMenu {
   setSummary(s: GameSettings): void {
     const sets = s.sets === 3 ? "melhor de 3" : "1 set";
     this.info.textContent = `Sua dupla × CPU · ${DIFF_LABEL[s.difficulty]} · ${s.target} pts · ${sets}`;
+  }
+
+  /** Faixa da playlist tocando agora. */
+  setNowPlaying(title: string | null): void {
+    const np = this.el.querySelector<HTMLElement>("[data-np]")!;
+    np.classList.toggle("hidden", !title);
+    if (title) np.textContent = `♪ ${title}`;
   }
 
   show(on: boolean): void {
@@ -88,7 +92,7 @@ export class OptionsScreen {
         ["Tamanho dos botões", [{ k: "buttons", v: "pequeno", label: "Pequeno" }, { k: "buttons", v: "normal", label: "Normal" }, { k: "buttons", v: "grande", label: "Grande" }, { k: "buttons", v: "enorme", label: "Enorme" }]],
       ] as Array<[string, Choice[]]> : []),
       ["Efeitos sonoros (bola, apito, torcida)", [{ k: "sfx", v: "true", label: "Ligados" }, { k: "sfx", v: "false", label: "Desligados" }]],
-      ["Música do menu", [{ k: "music", v: "true", label: "Ligada" }, { k: "music", v: "false", label: "Desligada" }]],
+      ["Música do menu (pagode)", [{ k: "music", v: "true", label: "Ligada" }, { k: "music", v: "false", label: "Desligada" }]],
       ["Horário", [{ k: "time", v: "por_do_sol", label: "Pôr do sol" }, { k: "time", v: "dia", label: "Dia" }]],
       ["Gráficos", [{ k: "quality", v: "auto", label: `Automático (${detectedLabel})` }, { k: "quality", v: "baixa", label: "Leve" }, { k: "quality", v: "media", label: "Médio" }, { k: "quality", v: "alta", label: "Alto" }]],
     ];

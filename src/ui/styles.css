@@ -185,7 +185,7 @@ button { touch-action: manipulation; }
 .brand h1 span { color: var(--laranja); }
 .brand p { font-size: clamp(.7rem, 1.8vw, .9rem); opacity: .9; margin-top: .25rem; }
 .menu-top .chip { background: rgba(0,0,0,.45); white-space: nowrap; }
-.cards { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: clamp(.4rem, 1.4vw, .9rem); }
+.cards { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: clamp(.4rem, 1.4vw, .9rem); }
 .card {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: .15rem;
   min-height: clamp(84px, 24vh, 150px); padding: .7rem .8rem; border: 0; border-radius: 16px; cursor: pointer;
@@ -219,3 +219,5 @@ button { touch-action: manipulation; }
 .chip.sw i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); }
 .chip.on { background: var(--laranja); border-color: var(--laranja); color: #fff; }
 .screen.options .btn { flex: none; }
+
+.now-playing { align-self: flex-start; margin-top: .45rem; font-size: .72rem; font-weight: 700; background: rgba(0,0,0,.4); padding: .2rem .7rem; border-radius: 999px; }

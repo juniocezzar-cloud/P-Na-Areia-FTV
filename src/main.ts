@@ -80,7 +80,6 @@ async function boot(): Promise<void> {
 
   const menu = new MainMenu(ui, {
     play: () => play(false),
-    watch: () => play(true),
     options: () => {
       menu.show(false);
       options.open({ settings, quality: qualityChoice, time }, "Gráficos e horário recarregam o jogo.");
@@ -96,6 +95,7 @@ async function boot(): Promise<void> {
   game.onPauseChange = (on) => pause.show(on);
   game.onMenu = toMenu;
 
+  sound.onTrackChange = (title) => menu.setNowPlaying(title);
   applySettings();
   loading.hide();
   toMenu();

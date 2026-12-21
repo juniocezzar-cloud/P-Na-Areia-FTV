@@ -13,7 +13,6 @@ Jogo de **futevôlei 3D** que roda direto no navegador do celular (iPhone e Andr
 O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
 
 - **Partida rápida:** sua dupla contra a CPU, com as opções escolhidas.
-- **Assistir:** CPU × CPU, com placar e câmeras.
 - **Treino** e **Copa:** em breve.
 - **⚙️ Opções** (salvas no aparelho):
   - pontos por set (12 ou 18) e sets por partida (1 ou melhor de 3);
@@ -27,7 +26,11 @@ O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
 
 ### Sons
 
-Todos os sons são gerados na hora pelo navegador (Web Audio), sem arquivos de áudio: batida na bola diferente para pé, coxa, peito e cabeça; bola na areia e na rede; apito do árbitro (liberando o saque, no ponto, no fim do set e da partida); torcida com murmúrio, comemoração e "uuuh" nos ataques fortes; vinheta de vitória ou derrota; e um loop de bossa no menu. Ficam em `src/audio/Sound.ts`.
+Todos os sons são gerados na hora pelo navegador (Web Audio), sem arquivos de áudio: batida na bola diferente para pé, coxa, peito e cabeça; bola na areia e na rede; apito do árbitro (liberando o saque, no ponto, no fim do set e da partida); torcida com murmúrio, comemoração e "uuuh" nos ataques fortes; vinheta de vitória ou derrota. Ficam em `src/audio/Sound.ts`.
+
+**Música do menu:** uma playlist de pagode instrumental composta pelo próprio jogo (`src/audio/Pagode.ts`): cavaquinho no telecoteco, pandeiro, surdo, tantã, tamborim, baixo e uma melodia de assobio. São 4 faixas com tom e andamento diferentes, cerca de 2 minutos cada, e o nome da faixa aparece no menu.
+
+Para usar músicas gravadas no lugar, coloque os arquivos em `public/assets/music/` e crie `public/assets/music/playlist.json`, por exemplo `[{"titulo": "Minha música", "arquivo": "minha-musica.mp3"}]`. Use só músicas que você tem direito de usar (suas, licenciadas ou livres): músicas comerciais num site público dão problema de direitos autorais.
 
 No iPhone, o som só começa depois do primeiro toque na tela, e não toca com a chave do silencioso ligada.
 

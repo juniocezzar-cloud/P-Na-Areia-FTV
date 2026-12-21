@@ -1,9 +1,10 @@
 import type { BodyPart } from "../player/PlayerState";
+import { FilePlaylist, PagodeMusic, type MusicPlayer } from "./Pagode";
 
 /**
  * Sons do jogo, todos sintetizados na hora com a Web Audio API (sem arquivos de áudio):
  * batidas na bola por parte do corpo, bola na areia e na rede, apito do árbitro,
- * torcida (ambiente, comemoração, "uuuh") e uma música leve no menu.
+ * torcida (ambiente, comemoração, "uuuh") e uma playlist de pagode no menu.
  *
  * Navegadores (principalmente o Safari do iPhone) só liberam o áudio depois de um toque
  * na tela: `unlockOnGesture()` cria o contexto no primeiro toque ou tecla.
@@ -21,7 +22,9 @@ export class SoundSystem {
   private wantMusic = false;
   private ambienceLevel = 0;
   private quiet = false;
-  private music: MenuMusic | null = null;
+  private music: MusicPlayer | null = null;
+  /** Avisa a faixa tocando (null = sem música), para o menu mostrar. */
+  onTrackChange: (title: string | null) => void = () => {};
 
   unlockOnGesture(): void {
     const unlock = () => {
@@ -57,8 +60,19 @@ export class SoundSystem {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.startAmbience();
-    this.music = new MenuMusic(ctx, this.musicBus, this.noise);
-    if (this.wantMusic && this.musicOn) this.music.start();
+    // Música: arquivos da pasta assets/music (se houver playlist.json) ou o pagode gerado pelo jogo.
+    const useMusic = (m: MusicPlayer) => {
+      this.music = m;
+      m.onTrackChange = (title) => this.onTrackChange(title);
+      if (this.wantMusic && this.musicOn) m.start();
+    };
+    const generated = new PagodeMusic(ctx, this.musicBus, this.noise);
+    useMusic(generated);
+    void FilePlaylist.load(ctx, this.musicBus).then((files) => {
+      if (!files) return;
+      generated.stop();
+      useMusic(files);
+    });
   }
 
   private bus(gain: number): GainNode {
@@ -326,91 +340,5 @@ export class SoundSystem {
     src.connect(lp).connect(swell).connect(g).connect(this.crowdBus);
     src.start(); lfo.start();
     this.ambienceGain = g;
-  }
-}
-
-/**
- * Música do menu: um loop leve de bossa (baixo, acordes e chocalho), gerado nota a nota.
- * Agenda os compassos um pouco à frente do tempo atual, para não engasgar.
- */
-class MenuMusic {
-  private timer: number | null = null;
-  private nextTime = 0;
-  private step = 0;
-  private out: GainNode;
-  private readonly bpm = 104;
-  // Am7 – D7(9) – Gmaj7 – Cmaj7 – F#m7(b5) – B7 – Em7 – E7 (2 tempos cada, 16 colcheias por compasso)
-  private readonly chords: number[][] = [
-    [57, 60, 64, 67], [57, 60, 62, 66], [55, 59, 62, 66], [55, 59, 64, 67],
-    [54, 57, 60, 64], [54, 59, 63, 66], [52, 55, 59, 62], [52, 56, 59, 62],
-  ];
-  private readonly bass = [45, 38, 43, 36, 42, 35, 40, 40];
-
-  constructor(private ctx: AudioContext, bus: GainNode, private noise: AudioBuffer) {
-    this.out = ctx.createGain();
-    this.out.gain.value = 0;
-    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2600;
-    this.out.connect(lp).connect(bus);
-  }
-
-  start(): void {
-    if (this.timer !== null) return;
-    const t = this.ctx.currentTime;
-    this.out.gain.cancelScheduledValues(t);
-    this.out.gain.setTargetAtTime(1, t, 0.4);
-    this.nextTime = t + 0.1;
-    this.step = 0;
-    this.timer = window.setInterval(() => this.schedule(), 80);
-  }
-
-  stop(): void {
-    if (this.timer === null) return;
-    window.clearInterval(this.timer);
-    this.timer = null;
-    this.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
-  }
-
-  private schedule(): void {
-    const eighth = 60 / this.bpm / 2;
-    while (this.nextTime < this.ctx.currentTime + 0.35) {
-      this.playStep(this.step, this.nextTime, eighth);
-      this.nextTime += eighth;
-      this.step = (this.step + 1) % (this.chords.length * 4);
-    }
-  }
-
-  private playStep(step: number, t: number, eighth: number): void {
-    const chordIdx = Math.floor(step / 4);
-    const inChord = step % 4;
-    const chord = this.chords[chordIdx];
-    // baixo da bossa: tônica no 1, quinta no 3 (pontuado)
-    if (inChord === 0) this.note(this.bass[chordIdx], t, eighth * 1.5, "triangle", 0.22);
-    if (inChord === 3) this.note(this.bass[chordIdx] + 7, t, eighth * 0.9, "triangle", 0.16);
-    // acordes em síncope (padrão do violão)
-    const comp = [true, false, true, true][inChord] && !(chordIdx % 2 === 1 && inChord === 0);
-    if (comp) for (const n of chord) this.note(n + 12, t, eighth * 0.8, "sine", 0.045);
-    // chocalho em todas as colcheias, mais forte no contratempo
-    this.shaker(t, inChord % 2 === 1 ? 0.07 : 0.035);
-  }
-
-  private note(midi: number, t: number, dur: number, type: OscillatorType, gain: number): void {
-    const o = this.ctx.createOscillator(); o.type = type;
-    o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.out);
-    o.start(t); o.stop(t + dur + 0.02);
-  }
-
-  private shaker(t: number, gain: number): void {
-    const src = this.ctx.createBufferSource(); src.buffer = this.noise;
-    const hp = this.ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 6000;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-    src.connect(hp).connect(g).connect(this.out);
-    src.start(t, Math.random() * 2); src.stop(t + 0.06);
   }
 }
