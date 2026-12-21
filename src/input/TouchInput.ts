@@ -23,6 +23,7 @@ export class TouchInput implements InputSource {
       <div class="action-pad">
         <div class="abtn switch" data-a="switchPlayer">TROCAR</div>
         <div class="abtn jump" data-a="jump">PULAR</div>
+        <div class="abtn pingo" data-a="pingo">PINGO</div>
         <div class="abtn attack" data-a="attack">ATAQUE</div>
         <div class="abtn touch-btn" data-a="touch">TOQUE</div>
       </div>`;
@@ -97,6 +98,7 @@ export class TouchInput implements InputSource {
     out.jump ||= this.pressed.has("jump");
     out.touch ||= this.pressed.has("touch");
     out.attack ||= this.pressed.has("attack");
+    out.pingo ||= this.pressed.has("pingo");
     out.switchPlayer ||= this.pressed.has("switchPlayer");
     this.pressed.clear();
   }

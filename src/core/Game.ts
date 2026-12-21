@@ -16,8 +16,9 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, planServe, planTouch, type Fundamental } from "../player/Skills";
-import { predictAtHeight } from "../ball/BallState";
+import { ballInReach, gradeTiming, planServe, planTouch, shotTarget, type TimingGrade } from "../player/Skills";
+import { AimMarker, LandingMarker } from "../render/Markers";
+import { predictAtHeight, predictLanding } from "../ball/BallState";
 import { Lighting } from "../render/Lighting";
 import type { InputSource } from "../input/InputState";
 import { Hud } from "../ui/Hud";
@@ -27,10 +28,6 @@ import { enableHavok } from "./Physics";
 import type { QualityProfile } from "./Quality";
 import { createRng } from "./Random";
 
-const FUNDAMENTAL_TEXT: Record<Fundamental, string> = {
-  saque: "Saque", recepcao: "Recepção", levantada: "Levantada", passe_por_cima: "Passou", ataque: "Ataque",
-};
-const PART_TEXT = { pe: "pé", coxa: "coxa", peito: "peito", cabeca: "cabeça" } as const;
 
 export interface MatchOptions {
   target: 12 | 18;
@@ -58,6 +55,11 @@ export class Game {
   private ais: TeamAI[] = [];
   private controlledId = 0;
   private manualSwitchLock = false;
+  private landing!: LandingMarker;
+  private aimAttack!: AimMarker;
+  private aimPingo!: AimMarker;
+  private userPaused = false;
+  onPauseChange: (paused: boolean) => void = () => {};
   private running = false;
   private fpsAvg = 60;
   private lowFpsTime = 0;
@@ -94,6 +96,9 @@ export class Game {
     new Court(this.scene, q, this.lighting);
     this.ball = new Ball(this.scene, this.lighting);
     this.cameraRig = new CameraRig(this.scene);
+    this.landing = new LandingMarker(this.scene);
+    this.aimAttack = new AimMarker(this.scene);
+    this.aimPingo = new AimMarker(this.scene);
 
     // Jogadores: 0 e 1 = sua dupla (laranja), 2 e 3 = CPU (azul)
     const defs: Array<[TeamId, 0 | 1, string, Color3]> = [
@@ -116,7 +121,7 @@ export class Game {
     }
     this.input = new InputManager(sources);
 
-    this.hud = new Hud(this.uiRoot, () => this.cameraRig.toggle(), () => this.onMenu(),
+    this.hud = new Hud(this.uiRoot, () => this.cameraRig.toggle(), () => this.setPaused(true),
       isTouchDevice() && canFullscreen() ? () => void enterFullscreenLandscape() : null);
     this.setPlaying(false);
 
@@ -135,12 +140,21 @@ export class Game {
     this.ais = [new TeamAI(0, "normal", this.rng), new TeamAI(1, opts.difficulty, this.rng)];
     this.controlledId = 0;
     this.manualSwitchLock = false;
+    this.userPaused = false;
     this.rules.start(opts.target, 0);
     this.cameraRig.snap();
     this.setPlaying(true);
   }
 
+  setPaused(on: boolean): void {
+    if (!this.running || this.userPaused === on) return;
+    this.userPaused = on;
+    this.input.setEnabled(!on);
+    this.onPauseChange(on);
+  }
+
   stop(): void {
+    this.userPaused = false;
     this.running = false;
     this.rules.phase = "aguardando";
     this.setPlaying(false);
@@ -193,7 +207,8 @@ export class Game {
 
   private update(dt: number): void {
     const raw = this.input.poll();
-    if (!this.running || this.paused()) {
+    if (raw.pause && this.running) this.setPaused(!this.userPaused);
+    if (!this.running || this.paused() || this.userPaused) {
       this.syncViews(dt);
       this.cameraUpdate(dt);
       return;
@@ -223,6 +238,7 @@ export class Game {
     else if (this.rules.phase === "jogo") this.handleContacts(human);
 
     this.rules.update(dt, this.ball.position, this.ball.velocity.y);
+    this.updateMarkers(dt, human);
 
     this.syncViews(dt);
     this.cameraUpdate(dt);
@@ -254,6 +270,12 @@ export class Game {
 
   private handleContacts(human: PlayerCommand): void {
     const ball = this.ball.position;
+    // Mede há quanto tempo a bola está ao alcance de cada jogador sem ação (para o "atrasado").
+    for (const p of this.players) {
+      const inReach = ballInReach(p, ball) !== null;
+      if (!inReach) p.reachTime = 0;
+      else if (!p.pendingAction) p.reachTime += this.engine.getDeltaTime() / 1000;
+    }
     for (const p of this.players) {
       if (!p.pendingAction || p.cooldown > 0) continue;
       const rel = ballInReach(p, ball);
@@ -268,21 +290,67 @@ export class Game {
       const isHuman = p.id === this.controlledId && p.team === 0 && !this.autoplay;
       const decision = this.ais[p.team].decisions.get(p.id);
       // Mira do humano: a direção do joystick no momento do toque (em coordenadas do mundo).
-      const aimZ = isHuman ? human.moveZ : decision?.aimZ ?? 0;
-      const towardOpp = isHuman ? human.moveX * -teamSide(p.team) : 0;
+      const aim = isHuman ? this.humanAim(human, p.team) : { z: decision?.aimZ ?? 0, depth: decision?.aimDepth ?? 0.6 };
+      // Timing: o humano é avaliado pelo momento do botão; a IA, por sorte + dificuldade.
+      let timing: { grade: TimingGrade; quality: number };
+      if (isHuman) {
+        timing = gradeTiming(p.pressAge, p.reachTime, Math.hypot(ball.x - p.x, ball.z - p.z));
+      } else {
+        const q = Math.max(0.2, Math.min(1, 1 - this.rng() * 0.45 * this.ais[p.team].errorScale));
+        timing = { grade: q >= 0.82 ? "perfeito" : "bom", quality: q };
+      }
+      p.reachTime = 0;
       const res = planTouch(p, ball, action, {
         teamTouches: before,
         partner,
-        aimZ,
-        aimDepth: isHuman ? 0.55 + towardOpp * 0.4 : decision?.aimDepth,
+        aimZ: aim.z,
+        aimDepth: aim.depth,
+        quality: timing.quality,
         errorScale: isHuman ? 0.85 : this.ais[p.team].errorScale,
         rng: this.rng,
       });
       this.ball.launch(ball, res.velocity, res.spin);
       setAnim(p, res.anim);
       faceTowards(p, ball.x, ball.z);
-      if (legal && p.team === 0) this.hud.toast(`${FUNDAMENTAL_TEXT[res.fundamental]} <small>(${PART_TEXT[res.part]})</small>`, 0.7);
+      if (legal) {
+        const big = res.fundamental === "ataque" || res.fundamental === "pingo";
+        this.hud.shot(res.name, p.team, big);
+        if (isHuman) this.hud.grade(timing.grade);
+      }
       break; // um toque por quadro
+    }
+  }
+
+  /** Mira do humano a partir do joystick: lados = Z do mundo; em direção à rede adversária = profundidade. */
+  private humanAim(cmd: PlayerCommand, team: TeamId): { z: number; depth: number } {
+    const toward = cmd.moveX * -teamSide(team);
+    return { z: cmd.moveZ, depth: Math.max(0, Math.min(1, 0.6 + toward * 0.45)) };
+  }
+
+  /** Alvo de queda da bola e mira do jogador. */
+  private updateMarkers(dt: number, human: PlayerCommand): void {
+    const phase = this.rules.phase;
+    const bp = this.ball.position, bv = this.ball.velocity;
+    const land = phase === "jogo" && !this.ball.isHeld ? predictLanding(bp, bv) : null;
+    if (land && land.t > 0.05) this.landing.show(land.x, land.z, land.t, dt);
+    else this.landing.hide();
+
+    // Mira aparece quando é a vez da sua dupla atacar (2º/3º toque) ou no seu saque.
+    const me = this.players[this.controlledId];
+    const aim = this.humanAim(human, 0);
+    const mySaque = phase === "saque" && this.rules.servingTeam === 0 && me.locked;
+    const myAttack = phase === "jogo" && this.rules.touchTeam === 0 && this.rules.touches >= 1 &&
+      this.rules.canTouch(me.id, 0) && (land === null || land.x < 0);
+    if (!this.autoplay && (mySaque || myAttack)) {
+      const a = mySaque ? { x: 6.4, y: 0, z: Math.max(-4.2, Math.min(4.2, aim.z * 3.4)) } : shotTarget(0, "attack", aim.z, aim.depth);
+      this.aimAttack.show(a.x, a.z, "attack", dt);
+      if (myAttack) {
+        const pg = shotTarget(0, "pingo", aim.z, aim.depth);
+        this.aimPingo.show(pg.x, pg.z, "pingo", dt);
+      } else this.aimPingo.hide();
+    } else {
+      this.aimAttack.hide();
+      this.aimPingo.hide();
     }
   }
 

@@ -2,8 +2,8 @@ import type { InputSource, RawInput } from "./InputState";
 
 /**
  * Teclado (para testes no computador):
- *   WASD / setas = mover · Espaço = pular · J = toque/passe · K = ataque
- *   Q ou Tab = trocar jogador · C = trocar câmera
+ *   WASD / setas = mover · Espaço = pular · J = toque/passe · K = ataque forte · L = pingo
+ *   Q ou Tab = trocar jogador · C = trocar câmera · P ou Esc = pausar
  */
 export class KeyboardInput implements InputSource {
   private down = new Set<string>();
@@ -39,6 +39,8 @@ export class KeyboardInput implements InputSource {
     out.jump ||= p("Space");
     out.touch ||= p("KeyJ") || p("KeyZ");
     out.attack ||= p("KeyK") || p("KeyX");
+    out.pingo ||= p("KeyL") || p("KeyV");
+    out.pause ||= p("KeyP") || p("Escape");
     out.switchPlayer ||= p("KeyQ") || p("Tab");
     out.toggleCamera ||= p("KeyC");
     this.pressed.clear();

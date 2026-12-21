@@ -30,6 +30,7 @@ export class InputManager {
     out.jump = r.jump;
     out.touch = r.touch;
     out.attack = r.attack;
+    out.pingo = r.pingo;
     return out;
   }
 

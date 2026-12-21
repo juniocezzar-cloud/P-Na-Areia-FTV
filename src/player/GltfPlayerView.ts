@@ -28,6 +28,7 @@ export const ANIM_NAMES: Record<PlayerAnim, string> = {
   touch_peito: "ChestTouch",
   touch_cabeca: "Header",
   kick: "Kick",
+  shark: "SharkAttack",
   celebrate: "Celebrate",
 };
 

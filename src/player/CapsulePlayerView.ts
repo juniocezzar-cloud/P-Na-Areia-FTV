@@ -116,6 +116,7 @@ export class CapsulePlayerView implements PlayerView {
       case "touch_peito": lean = -0.45 * pulse; break;
       case "touch_cabeca": headTilt = 0.5 * pulse; lean = 0.35 * pulse; break;
       case "kick": legR = -1.6 * pulse; lean = -0.2 * pulse; break;
+      case "shark": legR = -2.4 * pulse; legL = 0.4 * pulse; lean = -0.5 * pulse; break;
       case "celebrate": this.body.position.y = s.y + Math.abs(Math.sin(s.animTime * 9)) * 0.25; break;
       default: break;
     }

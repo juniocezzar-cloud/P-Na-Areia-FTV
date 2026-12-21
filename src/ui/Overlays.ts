@@ -36,6 +36,23 @@ export class LoadingOverlay {
   }
 }
 
+/** Tela de pausa. */
+export class PauseScreen {
+  private el: HTMLDivElement;
+  constructor(parent: HTMLElement, onResume: () => void, onMenu: () => void) {
+    this.el = document.createElement("div");
+    this.el.className = "screen hidden";
+    this.el.innerHTML = `<h1>Pausado</h1>
+      <div class="row"><button class="btn" data-resume>Continuar</button><button class="chip" data-menu>Sair para o menu</button></div>`;
+    parent.appendChild(this.el);
+    this.el.querySelector("[data-resume]")!.addEventListener("click", onResume);
+    this.el.querySelector("[data-menu]")!.addEventListener("click", onMenu);
+  }
+  show(on: boolean): void {
+    this.el.classList.toggle("hidden", !on);
+  }
+}
+
 /** Tela de fim de jogo. */
 export class GameOverScreen {
   private el: HTMLDivElement;

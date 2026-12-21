@@ -4,7 +4,7 @@ import { detectQuality, loadQualityChoice, resolveQuality, saveQualityChoice } f
 import { isTouchDevice } from "./input/TouchInput";
 import { StartScreen, type StartOptions } from "./ui/StartScreen";
 import { isIOS, isStandalone, preventBrowserZoom } from "./ui/MobileFixes";
-import { GameOverScreen, LoadingOverlay, RotateOverlay, enterFullscreenLandscape } from "./ui/Overlays";
+import { GameOverScreen, LoadingOverlay, PauseScreen, RotateOverlay, enterFullscreenLandscape } from "./ui/Overlays";
 
 registerSW({ immediate: true });
 preventBrowserZoom();
@@ -59,6 +59,8 @@ async function boot(): Promise<void> {
 
   game.paused = () => rotate.visible || document.hidden;
   game.onGameOver = (won, score) => gameOver.show(won, score);
+  const pause = new PauseScreen(ui, () => game.setPaused(false), () => { pause.show(false); game.stop(); startScreen.show(true); });
+  game.onPauseChange = (on) => pause.show(on);
   game.onMenu = () => { game.stop(); startScreen.show(true); };
 
   if (sessionStorage.getItem("pna.autostart")) {

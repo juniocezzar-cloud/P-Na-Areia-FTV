@@ -1,25 +1,30 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
 import { BODY_PARTS, PHYSICS, PLAYER } from "../config/gameplay";
 import type { Vec3Like } from "../ball/BallState";
-import type { BodyPart, PlayerAnim, PlayerState } from "./PlayerState";
+import type { BodyPart, PlayerAction, PlayerAnim, PlayerState } from "./PlayerState";
 
 /**
- * Fundamentos do futevôlei como funções puras: dado o jogador, a bola e o
- * contexto da jogada, decide a parte do corpo e calcula a velocidade da bola.
+ * Fundamentos e golpes do futevôlei como funções puras: dado o jogador, a bola e o
+ * contexto da jogada, decide a parte do corpo, o golpe e a velocidade da bola.
  * Não existe toque com as mãos: só pé, coxa, peito e cabeça.
  */
-export type Fundamental = "saque" | "recepcao" | "levantada" | "passe_por_cima" | "ataque";
+export type Fundamental = "saque" | "recepcao" | "levantada" | "passe_por_cima" | "ataque" | "pingo";
+
+/** Qualidade do tempo do toque. */
+export type TimingGrade = "perfeito" | "bom" | "cedo" | "atrasado";
 
 export interface TouchContext {
   /** Quantos toques a dupla já deu ANTES deste (0, 1 ou 2). */
   teamTouches: number;
   /** Posição do parceiro (alvo da levantada). */
   partner: Vec3Like;
-  /** Mira do jogador (-1 a 1 no eixo Z), vinda do joystick ou da IA. */
+  /** Mira para os lados (−1 a 1 no eixo Z do mundo). */
   aimZ: number;
-  /** Profundidade da mira (0 = curta, 1 = fundo), usada pela IA. */
-  aimDepth?: number;
-  /** 0 = perfeito, 1 = erro normal, >1 = erra mais (dificuldade da IA). */
+  /** Profundidade da mira (0 = perto da rede, 1 = fundo). */
+  aimDepth: number;
+  /** Qualidade do toque, de 0 (péssimo) a 1 (perfeito). */
+  quality: number;
+  /** 1 = erro normal, >1 = erra mais (dificuldade da IA). */
   errorScale: number;
   rng: () => number;
 }
@@ -30,6 +35,10 @@ export interface TouchResult {
   anim: PlayerAnim;
   velocity: Vec3Like;
   spin: number;
+  /** Nome do golpe para mostrar na tela (ex.: "Shark attack na diagonal"). */
+  name: string;
+  /** Alvo pretendido (antes do erro), usado por replays e pela IA. */
+  target: Vec3Like;
 }
 
 /** A bola está ao alcance do jogador? Retorna a altura relativa aos pés, ou null. */
@@ -49,70 +58,99 @@ export function partForHeight(rel: number): BodyPart {
   return "cabeca";
 }
 
+/**
+ * Nota do tempo do toque.
+ *  - pressAge: quanto tempo antes do contato o botão foi apertado;
+ *  - lateTime: há quanto tempo a bola já estava no alcance quando o botão foi apertado;
+ *  - dist: distância horizontal da bola ao corpo no contato.
+ */
+export function gradeTiming(pressAge: number, lateTime: number, dist: number): { grade: TimingGrade; quality: number } {
+  if (lateTime > 0.12) return { grade: "atrasado", quality: Math.max(0.15, 0.6 - (lateTime - 0.12) * 2.5) };
+  if (pressAge > 0.24) return { grade: "cedo", quality: 0.5 };
+  const closeness = 1 - Math.min(1, dist / PLAYER.reach);
+  const quality = 0.62 + closeness * 0.38;
+  return { grade: quality >= 0.82 ? "perfeito" : "bom", quality };
+}
+
 /** Erro de precisão (em metros) de cada parte do corpo. */
 const PART_ERROR: Record<BodyPart, number> = { pe: 0.9, coxa: 0.6, peito: 0.35, cabeca: 0.5 };
 
-export function planTouch(p: PlayerState, ball: Vec3Like, action: "touch" | "attack", ctx: TouchContext): TouchResult {
+/** Ponto da quadra adversária para onde um ataque/pingo iria, sem erro. */
+export function shotTarget(team: TeamId, kind: "attack" | "pingo", aimZ: number, depth: number): Vec3Like {
+  const opp = -teamSide(team);
+  const d = clamp(depth, 0, 1);
+  const x = kind === "pingo" ? opp * (0.9 + d * 1.6) : opp * (2.8 + d * 5.2);
+  const z = clamp(aimZ * 3.6, -COURT.halfWidth + 0.35, COURT.halfWidth - 0.35);
+  return { x, y: 0, z };
+}
+
+export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, ctx: TouchContext): TouchResult {
   const side = teamSide(p.team);
   const rel = Math.max(0, ball.y - p.y);
   let part = partForHeight(rel);
-  const noise = () => (ctx.rng() * 2 - 1);
-  const err = PART_ERROR[part] * ctx.errorScale;
+  const noise = () => ctx.rng() * 2 - 1;
+  // Toque perfeito erra ~4x menos que um toque atrasado.
+  const qualityErr = lerp(2.2, 0.35, ctx.quality);
+  const err = PART_ERROR[part] * ctx.errorScale * qualityErr;
 
   let fundamental: Fundamental;
   let target: Vec3Like;
   let velocity: Vec3Like;
   let spin = 0;
+  let name: string;
 
-  const attackAllowed = action === "attack" && rel > 0.9;
-  if (attackAllowed || ctx.teamTouches >= 2) {
-    // Último toque ou ataque: a bola tem que passar para o outro lado.
-    const opp = -side;
-    if (attackAllowed) {
-      fundamental = "ataque";
+  const attacking = (action === "attack" && rel > 0.9) || (action === "pingo" && rel > 0.6);
+  if (attacking || ctx.teamTouches >= 2) {
+    // Golpe para o outro lado.
+    if (attacking && action === "pingo") {
+      fundamental = "pingo";
       part = rel >= BODY_PARTS.chest + 0.1 ? "cabeca" : "pe";
-      const depth = ctx.aimDepth ?? 0.65;
-      target = {
-        x: opp * (2.8 + depth * 5) + noise() * err,
-        y: 0,
-        z: clamp(ctx.aimZ * 3.6 + noise() * err, -COURT.halfWidth + 0.3, COURT.halfWidth - 0.3),
-      };
-      // Mais alto e perto da rede = mais rápido e mais para baixo
+      target = shotTarget(p.team, "pingo", ctx.aimZ, ctx.aimDepth);
+      const aimed = withNoise(target, err * 0.6, noise);
+      // Sobe só o suficiente para passar a rede e "morrer" logo depois dela.
+      velocity = solveByApex(ball, aimed, Math.max(ball.y + 0.35, COURT.netHeight + 0.55));
+      spin = 2;
+      name = `Pingo${part === "cabeca" ? " de cabeça" : ""} ${direction(ball.z, target.z)}`;
+    } else if (attacking) {
+      fundamental = "ataque";
+      const airborne = !p.onGround;
+      part = rel >= BODY_PARTS.chest + 0.05 ? "cabeca" : "pe";
+      const shot = part === "cabeca" ? "Cabeceio" : airborne ? "Shark attack" : "Chapa";
+      target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
+      const aimed = withNoise(target, err, noise);
+      // Mais alto, perto da rede e bem executado = mais rápido.
       const nearNet = Math.abs(ball.x) < 3;
-      const flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : nearNet ? 0.78 : 0.95;
-      velocity = solveByTime(ball, target, flight);
+      let flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : airborne ? 0.66 : nearNet ? 0.78 : 0.95;
+      flight *= lerp(1.2, 0.88, ctx.quality);
+      velocity = solveByTime(ball, aimed, flight);
       spin = 6;
+      const deep = ctx.aimDepth > 0.7 ? " no fundo" : "";
+      name = `${shot} ${direction(ball.z, target.z)}${deep}`;
     } else {
       fundamental = "passe_por_cima";
-      target = {
-        x: opp * (3 + ctx.rng() * 4) + noise() * err,
-        y: 0,
-        z: clamp(ctx.aimZ * 3 + noise() * err, -COURT.halfWidth + 0.4, COURT.halfWidth - 0.4),
-      };
-      velocity = solveByApex(ball, target, Math.max(ball.y + 1.2, 4.2));
+      target = { x: -side * (3 + ctx.rng() * 4), y: 0, z: clamp(ctx.aimZ * 3, -3.8, 3.8) };
+      velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.2, 4.2));
+      name = "Bola de segurança";
     }
     velocity = ensureNetClearance(ball, velocity, target);
   } else if (ctx.teamTouches === 1) {
     // Segundo toque: levantada para o parceiro, perto da rede.
     fundamental = "levantada";
-    target = {
-      x: side * 1.1 + noise() * err * 0.6,
-      y: 2.0,
-      z: clamp(ctx.partner.z + noise() * err * 0.6, -3.5, 3.5),
-    };
-    velocity = solveByApex(ball, target, Math.max(ball.y + 1.5, 4.6));
+    target = { x: side * 1.1, y: 2.0, z: clamp(ctx.partner.z, -3.5, 3.5) };
+    velocity = solveByApex(ball, withNoise(target, err * 0.6, noise), Math.max(ball.y + 1.5, 4.6));
+    name = "Levantada";
   } else {
     // Primeiro toque: recepção/defesa, mandando a bola alta para o meio da própria quadra.
     fundamental = "recepcao";
-    target = {
-      x: side * 2.2 + noise() * err,
-      y: 1.2,
-      z: clamp(ctx.partner.z * 0.6 + noise() * err, -3.5, 3.5),
-    };
-    velocity = solveByApex(ball, target, Math.max(ball.y + 1.8, 4.8));
+    target = { x: side * 2.2, y: 1.2, z: clamp(ctx.partner.z * 0.6, -3.5, 3.5) };
+    velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.8, 4.8));
+    name = "Recepção";
   }
 
-  return { fundamental, part, anim: animFor(part, fundamental), velocity, spin };
+  if (fundamental === "levantada" || fundamental === "recepcao" || fundamental === "passe_por_cima") {
+    name += ` de ${PART_NAME[part]}`;
+  }
+  return { fundamental, part, anim: animFor(part, fundamental, !p.onGround), velocity, spin, name, target };
 }
 
 /** Saque: chute da bola parada na areia, por cima da rede, no fundo da quadra adversária. */
@@ -124,12 +162,25 @@ export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale
     z: clamp(aimZ * 3.4 + (rng() * 2 - 1) * 0.8 * errorScale, -COURT.halfWidth + 0.3, COURT.halfWidth - 0.3),
   };
   const v = ensureNetClearance(ball, solveByApex(ball, target, 6.2 + rng() * 1.2), target);
-  return { fundamental: "saque", part: "pe", anim: "kick", velocity: v, spin: 3 };
+  return { fundamental: "saque", part: "pe", anim: "kick", velocity: v, spin: 3, name: "Saque", target };
 }
 
-function animFor(part: BodyPart, f: Fundamental): PlayerAnim {
-  if (f === "ataque" && part === "pe") return "kick";
+const PART_NAME: Record<BodyPart, string> = { pe: "pé", coxa: "coxa", peito: "peito", cabeca: "cabeça" };
+
+/** Paralela = a bola segue pelo mesmo lado da quadra; diagonal = cruza. */
+function direction(fromZ: number, toZ: number): string {
+  if (Math.abs(toZ) < 0.9) return "no meio";
+  if (Math.abs(fromZ) < 0.9) return Math.sign(toZ) === Math.sign(fromZ || toZ) ? "na paralela" : "na diagonal";
+  return Math.sign(fromZ) === Math.sign(toZ) ? "na paralela" : "na diagonal";
+}
+
+function animFor(part: BodyPart, f: Fundamental, airborne: boolean): PlayerAnim {
+  if ((f === "ataque" || f === "pingo") && part === "pe") return airborne ? "shark" : "kick";
   return `touch_${part}` as PlayerAnim;
+}
+
+function withNoise(t: Vec3Like, err: number, noise: () => number): Vec3Like {
+  return { x: t.x + noise() * err, y: t.y, z: t.z + noise() * err };
 }
 
 /** Velocidade para ir de `a` até `b` passando por uma altura máxima `apex`. */
@@ -167,3 +218,4 @@ function ensureNetClearance(a: Vec3Like, v: Vec3Like, target: Vec3Like): Vec3Lik
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * clamp(t, 0, 1);

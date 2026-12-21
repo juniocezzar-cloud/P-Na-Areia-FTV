@@ -15,15 +15,29 @@ Partida 2x2: você controla a sua dupla (laranja) contra a dupla da CPU (azul). 
 | Mover | Joystick (polegar esquerdo, em qualquer ponto da metade esquerda) | WASD ou setas |
 | Pular | PULAR | Espaço |
 | Toque / passe | TOQUE | J |
-| Ataque | ATAQUE | K |
+| Ataque forte | ATAQUE | K |
+| Pingo (bola curta e colocada) | PINGO | L |
 | Trocar jogador | TROCAR | Q ou Tab |
 | Trocar câmera | botão 🎥 no topo | C |
+| Pausar | botão ❚❚ no topo | P ou Esc |
 
 - **Não existe toque com as mãos.** O jogo escolhe a parte do corpo pela altura da bola: **pé**, **coxa**, **peito** ou **cabeça**.
-- **TOQUE** faz o fundamento certo para o momento. No 1º toque é a recepção (bola alta no meio da quadra), no 2º a levantada para o parceiro perto da rede, e no 3º passa a bola para o outro lado.
-- **ATAQUE** manda a bola com força para a quadra adversária: de cabeça se a bola estiver alta (pule!), de pé se estiver mais baixa. O joystick no momento do ataque escolhe a direção (para os lados) e a profundidade (para frente, mais fundo).
-- **Saque:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE e use o joystick para mirar.
+- **Alvo no chão:** um anel mostra onde a bola vai cair (laranja = sua quadra, azul = adversário). O anel de dentro fecha quando a bola está chegando.
+- **TOQUE** faz o fundamento certo para o momento: no 1º toque é a recepção, no 2º a levantada para o parceiro perto da rede, e no 3º a bola de segurança para o outro lado.
+- **Golpes para o outro lado:**
+
+  | Golpe | Como sai |
+  |---|---|
+  | **Chapa** | ATAQUE com a bola na altura do corpo, sem pular |
+  | **Shark attack** | ATAQUE de pé durante o pulo |
+  | **Cabeceio** | ATAQUE com a bola alta (pule para cabecear perto da rede) |
+  | **Pingo** | PINGO: bola curta, que passa raspando a rede e cai logo depois dela |
+
+- **Mira:** quando é a vez da sua dupla atacar, aparecem dois alvos na quadra adversária (amarelo = ataque, roxo = pingo). O joystick move a mira: para os lados escolhe **paralela** ou **diagonal**, e para frente manda a bola mais **no fundo**. O nome do golpe aparece na tela (ex.: "Shark attack na diagonal no fundo").
+- **Timing:** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
+- **Saque:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE e use o joystick para mirar (o alvo amarelo mostra para onde).
 - Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
+- A câmera começa na **panorâmica** (visão de transmissão, com a quadra inteira). O botão 🎥 troca para a terceira pessoa.
 
 ### Regras implementadas
 

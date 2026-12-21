@@ -12,10 +12,11 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   if (s.cooldown > 0) s.cooldown -= dt;
   if (s.pendingAction) {
     s.pendingTime -= dt;
+    s.pressAge += dt;
     if (s.pendingTime <= 0) s.pendingAction = null;
   }
-  if (cmd.attack) { s.pendingAction = "attack"; s.pendingTime = PLAYER.actionBuffer; }
-  else if (cmd.touch) { s.pendingAction = "touch"; s.pendingTime = PLAYER.actionBuffer; }
+  const pressed = cmd.attack ? "attack" : cmd.pingo ? "pingo" : cmd.touch ? "touch" : null;
+  if (pressed) { s.pendingAction = pressed; s.pendingTime = PLAYER.actionBuffer; s.pressAge = 0; }
 
   // Movimento horizontal com aceleração
   let mx = cmd.moveX, mz = cmd.moveZ;
@@ -56,7 +57,7 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
 
   // Animação (as de toque têm prioridade até acabarem)
   s.animTime += dt;
-  const busy = s.anim.startsWith("touch_") || s.anim === "kick" || s.anim === "celebrate";
+  const busy = s.anim.startsWith("touch_") || s.anim === "kick" || s.anim === "shark" || s.anim === "celebrate";
   if (!busy || s.animTime > 0.45) {
     const next = !s.onGround ? "jump" : speed > 0.8 ? "run" : "idle";
     if (next !== s.anim) { s.anim = next; s.animTime = 0; }

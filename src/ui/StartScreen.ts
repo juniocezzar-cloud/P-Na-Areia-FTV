@@ -32,7 +32,7 @@ export class StartScreen {
         <button class="chip" data-k="quality" data-v="alta">Alta</button></div>
       <button class="btn" data-start>JOGAR</button>
       ${showIosTip ? `<p class="tip">📲 Para jogar em <b>tela cheia</b> no iPhone: toque em <b>Compartilhar</b> ⬆️ e depois em <b>Adicionar à Tela de Início</b>. Abra o jogo pelo ícone criado.</p>` : ""}
-      <p class="small">Celular: joystick à esquerda, botões à direita. Computador: WASD/setas, Espaço pula, J toque, K ataque, Q troca jogador, C câmera.</p>`;
+      <p class="small">Celular: joystick à esquerda, botões à direita. Computador: WASD/setas, Espaço pula, J toque, K ataque, L pingo, Q troca jogador, C câmera, P pausa.</p>`;
     parent.appendChild(this.el);
 
     const refresh = () => {

@@ -1,7 +1,9 @@
 import type { TeamId } from "../config/court";
 
 export type BodyPart = "pe" | "coxa" | "peito" | "cabeca";
-export type PlayerAnim = "idle" | "run" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "celebrate";
+export type PlayerAnim = "idle" | "run" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "shark" | "celebrate";
+/** Ação pedida pelo jogador: toque/passe, ataque forte ou pingo (bola curta e colocada). */
+export type PlayerAction = "touch" | "attack" | "pingo";
 
 /** Estado de um jogador como dados puros (serializável para rede). */
 export interface PlayerState {
@@ -16,8 +18,12 @@ export interface PlayerState {
   facing: number;
   onGround: boolean;
   /** Ação guardada esperando a bola chegar ao alcance. */
-  pendingAction: "touch" | "attack" | null;
+  pendingAction: PlayerAction | null;
   pendingTime: number;
+  /** Há quanto tempo o botão da ação pendente foi apertado. */
+  pressAge: number;
+  /** Há quanto tempo a bola está ao alcance sem ser tocada (para medir atraso). */
+  reachTime: number;
   cooldown: number;
   anim: PlayerAnim;
   animTime: number;
@@ -30,7 +36,7 @@ export function createPlayerState(id: number, team: TeamId, slot: 0 | 1, name: s
     id, team, slot, name,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
     facing: team === 0 ? 0 : Math.PI,
-    onGround: true, pendingAction: null, pendingTime: 0, cooldown: 0,
+    onGround: true, pendingAction: null, pendingTime: 0, pressAge: 0, reachTime: 0, cooldown: 0,
     anim: "idle", animTime: 0, locked: false,
   };
 }

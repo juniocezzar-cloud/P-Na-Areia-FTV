@@ -8,7 +8,9 @@ export interface RawInput {
   jump: boolean;
   touch: boolean;
   attack: boolean;
+  pingo: boolean;
   switchPlayer: boolean;
+  pause: boolean;
   toggleCamera: boolean;
 }
 
@@ -20,5 +22,5 @@ export interface InputSource {
 }
 
 export const emptyRaw = (): RawInput => ({
-  moveX: 0, moveY: 0, jump: false, touch: false, attack: false, switchPlayer: false, toggleCamera: false,
+  moveX: 0, moveY: 0, jump: false, touch: false, attack: false, pingo: false, switchPlayer: false, toggleCamera: false, pause: false,
 });

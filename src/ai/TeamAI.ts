@@ -19,6 +19,8 @@ export interface AiDecision {
   /** Mira para o ataque/saque (−1 a 1 em Z) e profundidade (0 a 1). */
   aimZ: number;
   aimDepth: number;
+  /** Golpe escolhido: ataque forte ou pingo (bola curta). */
+  kind: "attack" | "pingo";
 }
 
 export class TeamAI {
@@ -66,7 +68,7 @@ export class TeamAI {
       if (p.id === humanId) continue;
       const cmd = out.get(p.id)!;
       cmd.moveX = cmd.moveZ = 0;
-      cmd.jump = cmd.touch = cmd.attack = false;
+      cmd.jump = cmd.touch = cmd.attack = cmd.pingo = false;
     }
 
     if (rules.phase === "saque") {
@@ -117,10 +119,12 @@ export class TeamAI {
         if (good && p.cooldown <= 0) {
           if (this.willMiss) continue; // erro ocasional: deixa a bola passar
           if (willAttack && rel > 0.9) {
-            this.decisions.set(p.id, this.chooseAim(opponents));
-            cmd.attack = true;
+            const d = this.chooseAim(opponents);
+            this.decisions.set(p.id, d);
+            if (d.kind === "pingo") cmd.pingo = true;
+            else cmd.attack = true;
           } else {
-            this.decisions.set(p.id, { aimZ: (this.rng() * 2 - 1) * 0.6, aimDepth: 0.6 });
+            this.decisions.set(p.id, { aimZ: (this.rng() * 2 - 1) * 0.6, aimDepth: 0.6, kind: "attack" });
             cmd.touch = true;
           }
         }
@@ -163,8 +167,11 @@ export class TeamAI {
       const score = Math.min(...opp.map((o) => Math.abs(o.z - z))) + this.rng() * 1.2;
       if (score > bestScore) { bestScore = score; best = c; }
     }
-    const deep = opp.every((o) => Math.abs(o.x) < 5);
-    return { aimZ: best, aimDepth: deep ? 0.85 + this.rng() * 0.15 : 0.15 + this.rng() * 0.4 };
+    // Defensores perto da rede: bola no fundo. Defensores no fundo: pingo curto às vezes.
+    const avgX = opp.reduce((a, o) => a + Math.abs(o.x), 0) / Math.max(1, opp.length);
+    if (avgX > 4.2 && this.rng() < 0.45) return { aimZ: best, aimDepth: this.rng() * 0.5, kind: "pingo" };
+    const deep = avgX < 5;
+    return { aimZ: best, aimDepth: deep ? 0.8 + this.rng() * 0.2 : 0.15 + this.rng() * 0.45, kind: "attack" };
   }
 
   private handleServe(dt: number, mine: PlayerState[], humanId: number | null, rules: MatchRules,

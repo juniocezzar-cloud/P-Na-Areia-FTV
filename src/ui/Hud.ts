@@ -1,41 +1,58 @@
 import type { MatchSnapshot } from "../match/MatchRules";
+import type { TimingGrade } from "../player/Skills";
 
-/** Placar, mensagens e botões do topo (câmera, menu). */
+const GRADE_TEXT: Record<TimingGrade, string> = {
+  perfeito: "PERFEITO!", bom: "BOM", cedo: "CEDO", atrasado: "ATRASADO",
+};
+
+/** Placar, toques de cada dupla, nome dos golpes, nota do timing e botões do topo. */
 export class Hud {
   readonly el: HTMLDivElement;
   private pts: HTMLElement[];
   private serve: HTMLElement[];
-  private meta: HTMLElement;
+  private dots: HTMLElement[][];
+  private target: HTMLElement;
   private toastEl: HTMLDivElement;
+  private shotEl: HTMLDivElement;
+  private gradeEl: HTMLDivElement;
   private fpsEl: HTMLDivElement;
   private toastTimer = 0;
+  private shotTimer = 0;
+  private gradeTimer = 0;
 
-  constructor(parent: HTMLElement, onCamera: () => void, onMenu: () => void, onFullscreen: (() => void) | null) {
+  constructor(parent: HTMLElement, onCamera: () => void, onPause: () => void, onFullscreen: (() => void) | null) {
     this.el = document.createElement("div");
     this.el.className = "hud";
+    const dots = (t: string) => `<span class="dots ${t}"><i></i><i></i><i></i></span>`;
     this.el.innerHTML = `
       <div class="hud-top">
         <div class="score">
           <div class="team a"><span class="serve"></span><span>VOCÊ</span><span class="pts">0</span></div>
-          <div class="meta">até 18<br><span data-touch></span></div>
+          <div class="meta"><span data-target>até 18</span></div>
           <div class="team b"><span class="pts">0</span><span>CPU</span><span class="serve"></span></div>
         </div>
+        <div class="touches"><span class="tlabel">toques</span>${dots("a")}<span class="sep"></span>${dots("b")}</div>
       </div>
       <div class="hud-buttons-top">
         <button class="chip" data-full>⛶ Tela cheia</button>
         <button class="chip" data-cam>🎥 Câmera</button>
-        <button class="chip" data-menu>☰</button>
+        <button class="chip" data-pause aria-label="Pausar">❚❚</button>
       </div>
+      <div class="shot" style="opacity:0"></div>
+      <div class="grade" style="opacity:0"></div>
       <div class="toast" style="opacity:0"></div>
       <div class="fps"></div>`;
     parent.appendChild(this.el);
     this.pts = [...this.el.querySelectorAll<HTMLElement>(".pts")];
     this.serve = [...this.el.querySelectorAll<HTMLElement>(".serve")];
-    this.meta = this.el.querySelector(".meta")!;
+    this.dots = [...this.el.querySelectorAll<HTMLElement>(".dots")].map((d) => [...d.querySelectorAll<HTMLElement>("i")]);
+    this.target = this.el.querySelector("[data-target]")!;
     this.toastEl = this.el.querySelector(".toast")!;
+    this.shotEl = this.el.querySelector(".shot")!;
+    this.gradeEl = this.el.querySelector(".grade")!;
     this.fpsEl = this.el.querySelector(".fps")!;
-    this.el.querySelector("[data-cam]")!.addEventListener("click", (e) => { (e.target as HTMLElement).blur(); onCamera(); });
-    this.el.querySelector("[data-menu]")!.addEventListener("click", onMenu);
+    this.el.querySelector("[data-cam]")!.addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); onCamera(); });
+    this.el.querySelector("[data-pause]")!.addEventListener("click", onPause);
     const full = this.el.querySelector<HTMLButtonElement>("[data-full]")!;
     if (onFullscreen) full.addEventListener("click", onFullscreen);
     else full.remove();
@@ -50,22 +67,48 @@ export class Hud {
     this.pts[1].textContent = String(m.score[1]);
     this.serve[0].classList.toggle("on", m.servingTeam === 0);
     this.serve[1].classList.toggle("on", m.servingTeam === 1);
-    const touchInfo = m.phase === "jogo" && m.touchTeam !== null ? `toques: ${m.touches}/3` : m.phase === "saque" ? "saque" : "";
-    this.meta.innerHTML = `até ${m.target}<br>${touchInfo}`;
-    this.fpsEl.textContent = `${Math.round(fps)} fps · ${qualityLabel}`;
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (this.toastTimer <= 0) this.toastEl.style.opacity = "0";
+    this.target.textContent = m.phase === "saque" ? "saque" : `até ${m.target}`;
+    for (const team of [0, 1] as const) {
+      const n = m.phase === "jogo" && m.touchTeam === team ? m.touches : 0;
+      this.dots[team].forEach((d, i) => d.classList.toggle("on", i < n));
     }
+    this.fpsEl.textContent = `${Math.round(fps)} fps · ${qualityLabel}`;
+    this.toastTimer = fade(this.toastEl, this.toastTimer, dt);
+    this.shotTimer = fade(this.shotEl, this.shotTimer, dt);
+    this.gradeTimer = fade(this.gradeEl, this.gradeTimer, dt);
   }
 
+  /** Mensagem grande no meio (pontos, faltas). */
   toast(text: string, seconds = 1.6): void {
     this.toastEl.innerHTML = text;
     this.toastEl.style.opacity = "1";
     this.toastTimer = seconds;
   }
 
+  /** Nome do golpe (ex.: "Shark attack na diagonal"). */
+  shot(name: string, team: 0 | 1, big: boolean): void {
+    this.shotEl.textContent = name;
+    this.shotEl.className = `shot team${team}${big ? " big" : ""}`;
+    this.shotEl.style.opacity = "1";
+    this.shotTimer = big ? 1.4 : 0.9;
+  }
+
+  /** Nota do tempo do toque do jogador. */
+  grade(g: TimingGrade): void {
+    this.gradeEl.textContent = GRADE_TEXT[g];
+    this.gradeEl.className = `grade ${g}`;
+    this.gradeEl.style.opacity = "1";
+    this.gradeTimer = 0.8;
+  }
+
   show(on: boolean): void {
     this.el.classList.toggle("hidden", !on);
   }
+}
+
+function fade(el: HTMLElement, timer: number, dt: number): number {
+  if (timer <= 0) return 0;
+  timer -= dt;
+  if (timer <= 0) el.style.opacity = "0";
+  return timer;
 }

@@ -14,7 +14,7 @@ export type CameraMode = "terceira" | "panoramica";
  */
 export class CameraRig {
   readonly camera: UniversalCamera;
-  mode: CameraMode = "terceira";
+  mode: CameraMode = "panoramica";
   private pos = new Vector3();
   private look = new Vector3();
   private desiredPos = new Vector3();
@@ -47,10 +47,13 @@ export class CameraRig {
       );
       this.camera.fov = 0.95;
     } else {
-      const dist = aspect < 1.5 ? 17 : 14.5;
-      this.desiredPos.set(ball.x * 0.25, 9.5, -dist);
-      this.desiredLook.set(ball.x * 0.35, 0.6, 0.5);
-      this.camera.fov = 0.85;
+      // Visão de transmissão: alta, lateral, com a quadra inteira e os 4 jogadores na tela.
+      // Acompanha um pouco a bola no comprimento, sem perder a quadra de vista.
+      const dist = aspect < 1.6 ? 14 : 11.8;
+      const follow = Math.max(-3, Math.min(3, ball.x * 0.22 + player.x * 0.08));
+      this.desiredPos.set(follow, 10.5, -dist);
+      this.desiredLook.set(follow * 1.1, 0, 0.3);
+      this.camera.fov = aspect < 1.6 ? 0.92 : 0.86;
     }
     const k = this.first ? 1 : 1 - Math.exp(-dt * 5);
     this.first = false;

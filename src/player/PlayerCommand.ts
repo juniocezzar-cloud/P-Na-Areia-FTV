@@ -11,6 +11,7 @@ export interface PlayerCommand {
   jump: boolean;
   touch: boolean;
   attack: boolean;
+  pingo: boolean;
 }
 
-export const emptyCommand = (): PlayerCommand => ({ moveX: 0, moveZ: 0, jump: false, touch: false, attack: false });
+export const emptyCommand = (): PlayerCommand => ({ moveX: 0, moveZ: 0, jump: false, touch: false, attack: false, pingo: false });
