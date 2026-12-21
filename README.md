@@ -144,11 +144,12 @@ Três separações deixam o multiplayer e o visual realista mais fáceis:
 
 ### Jogadores (Mixamo) e como atualizar
 
-Os jogadores vêm de `public/assets/models/jogador.glb`: o esqueleto e as animações do Mixamo, com um manequim articulado como corpo (até chegar o personagem definitivo). O arquivo é gerado pelo script `tools/blender/build_player_glb.py`, que:
+Os jogadores vêm de `public/assets/models/jogador.glb`: o esqueleto e as animações do Mixamo, com o atleta "Beta" do Mixamo (o personagem que vem nos FBX baixados "With Skin") como corpo. O arquivo é gerado pelo script `tools/blender/build_player_glb.py`, que:
 
 - junta os FBX do Mixamo num único GLB, uma animação por arquivo;
 - remove o deslocamento embutido (ex.: a corrida anda 3,8 m sozinha), porque quem move o boneco é o jogo;
-- monta o manequim preso aos ossos.
+- pega a malha do Beta (de `Soccer_Header_1.fbx`), reduz os polígonos pela metade para rodar bem no celular e pinta por região: camisa no tronco, short no quadril e nas coxas, pele no resto. O jogo troca a cor da camisa e do short de cada dupla.
+- com o argumento `manequim` no fim do comando, usa o boneco antigo de elipsoides.
 
 Para gerar de novo (por exemplo, com novas animações ou o personagem definitivo):
 
@@ -166,7 +167,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-**Do Mixamo, ainda dá para usar:** o personagem com pele (o "Beta", que veio junto nos últimos FBX) no lugar do manequim, e um pulo simples. O saque e os ataques no chão já usam o chute de pênalti (Soccer Penalty Kick).
+**Do Mixamo, ainda dá para usar:** um pulo simples. O saque e os ataques no chão já usam o chute de pênalti (Soccer Penalty Kick). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
 
 ### Arena
 
