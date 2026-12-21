@@ -7,9 +7,12 @@ from mathutils import Vector, Matrix
 
 args = sys.argv[sys.argv.index('--')+1:]
 SRC, OUT, META = args[:3]
-# corpo: "beta" (atleta com pele do Mixamo) ou "manequim" (bonecos de elipsoides)
-BODY = args[3] if len(args) > 3 else "beta"
+# corpo: "hibrido" (cabeça, braços e camisa realistas do Ch01 + pernas do Beta),
+#        "beta" (atleta com pele do Mixamo) ou "manequim" (bonecos de elipsoides)
+BODY = args[3] if len(args) > 3 else "hibrido"
 BODY_FBX = "Soccer_Header_1"  # qualquer FBX baixado "With Skin"
+TOP_FBX = "Ch01"  # personagem realista do Mixamo (With Skin) para cabeça, braços e camisa
+TEX_SIZE = 1024
 DECIMATE = 0.5
 P = "mixamorig:"
 
@@ -223,7 +226,122 @@ def build_mannequin():
 
     return body
 
-body = build_beta() if BODY == "beta" else build_mannequin()
+def ensure_mode_object():
+    if bpy.context.object and bpy.context.object.mode != "OBJECT": bpy.ops.object.mode_set(mode="OBJECT")
+
+def build_hybrid():
+    """Parte de cima realista (Ch01: rosto, pele e camisa com textura) + pernas e short do Beta."""
+    import numpy as np
+    legs = build_beta()
+    # --- Beta: fica só com short, pernas e pés ---
+    me = legs.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    hips_z = (arm.matrix_world @ arm.data.bones[P + "Hips"].head_local).z
+    mw = legs.matrix_world
+    kill = [f for f in bm.faces if f.material_index == 1 or (f.material_index == 0 and (mw @ f.calc_center_median()).z > hips_z - 0.1)]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(me); bm.free()
+
+    # --- Ch01 ---
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=find(TOP_FBX), automatic_bone_orientation=False)
+    new = [o for o in bpy.data.objects if o not in before]
+    a2 = [o for o in new if o.type == "ARMATURE"][0]
+    a2.animation_data.action = None
+    pre2 = a2.data.bones[0].name.split(":")[0] + ":"
+    keep = {}
+    for o in new:
+        if o.type != "MESH": continue
+        if o.name.startswith("Ch01_Body"): keep["skin"] = o
+        elif o.name.startswith("Ch01_Shirt"): keep["shirt"] = o
+        else: bpy.data.objects.remove(o, do_unlink=True)
+    for pb in a2.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    # Ajusta o esqueleto do Ch01 às proporções do Beta (os dois estão em pose T): cada osso vai
+    # para a posição do osso correspondente; a malha acompanha e vira a nova pose de repouso.
+    inv2 = a2.matrix_world.inverted()
+    def walk(b):
+        yield b
+        for c in b.children: yield from walk(c)
+    for b in walk(a2.data.bones[0]):
+        tb = arm.data.bones.get(P + b.name.split(":")[1])
+        if not tb: continue
+        h = inv2 @ (arm.matrix_world @ tb.head_local)
+        t = inv2 @ (arm.matrix_world @ tb.tail_local)
+        r_rest = b.matrix_local.to_3x3()
+        d0 = (r_rest @ Vector((0, 1, 0))).normalized()
+        d1 = (t - h).normalized()
+        rot = d0.rotation_difference(d1).to_matrix()
+        m = (rot @ r_rest).to_4x4(); m.translation = h
+        a2.pose.bones[b.name].matrix = m
+        bpy.context.view_layer.update()
+    for key, o in keep.items():
+        for mod in o.modifiers:
+            if mod.type == "ARMATURE":
+                for x in bpy.context.selected_objects: x.select_set(False)
+                bpy.context.view_layer.objects.active = o; o.select_set(True)
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+        w = o.matrix_world.copy(); o.parent = None; o.matrix_world = w
+        for g in o.vertex_groups: g.name = g.name.replace(pre2, P)
+    # corpo do Ch01: sem os pedaços de perna/pé que sobram sob a calça
+    body = keep["skin"]
+    bm = bmesh.new(); bm.from_mesh(body.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if (body.matrix_world @ v.co).z < 0.6], context="VERTS")
+    bm.to_mesh(body.data); bm.free()
+
+    # --- materiais: textura reduzida; camisa recebe a cor do time por cima da textura ---
+    src_mat = body.data.materials[0]
+    imgs = [n.image for n in src_mat.node_tree.nodes if n.type == "TEX_IMAGE"]
+    diff = next(i for i in imgs if "Diffuse" in i.filepath)
+    norm = next(i for i in imgs if "Normal" in i.filepath)
+    for im in (diff, norm):
+        im.scale(TEX_SIZE, TEX_SIZE)
+    # tom de pele médio, para as pernas do Beta combinarem com os braços
+    px = np.empty(TEX_SIZE * TEX_SIZE * 4, dtype=np.float32); diff.pixels.foreach_get(px)
+    px = px.reshape(TEX_SIZE, TEX_SIZE, 4)
+    uv = body.data.uv_layers.active.data
+    samp = []
+    for poly in body.data.polygons:
+        c = body.matrix_world @ poly.center
+        if 1.3 < c.z < 1.6 and abs(c.x) > 0.4:  # antebraços (pose T)
+            u, v = uv[poly.loop_start].uv
+            samp.append(px[int((v % 1) * (TEX_SIZE - 1)), int((u % 1) * (TEX_SIZE - 1)), :3])
+    skin_rgb = np.mean(samp, axis=0) if samp else np.array([0.6, 0.42, 0.3])
+    print("PELE", skin_rgb, len(samp))
+    def tex_mat(name, rough):
+        m = bpy.data.materials.new(name); m.use_nodes = True
+        nt = m.node_tree; bsdf = nt.nodes.get("Principled BSDF")
+        ti = nt.nodes.new("ShaderNodeTexImage"); ti.image = diff
+        nt.links.new(ti.outputs["Color"], bsdf.inputs["Base Color"])
+        tn = nt.nodes.new("ShaderNodeTexImage"); tn.image = norm; tn.image.colorspace_settings.name = "Non-Color"
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(tn.outputs["Color"], nm.inputs["Color"]); nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+        bsdf.inputs["Roughness"].default_value = rough
+        return m
+    body.data.materials.clear(); body.data.materials.append(tex_mat("skin_tex", 0.6))
+    keep["shirt"].data.materials.clear(); keep["shirt"].data.materials.append(tex_mat("shirt_tex", 0.85))
+    sk = legs.data.materials[0]
+    lin = lambda c: ((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92  # textura sRGB -> cor linear
+    col = (lin(float(skin_rgb[0])), lin(float(skin_rgb[1])), lin(float(skin_rgb[2])), 1)
+    sk.diffuse_color = col; sk.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = col
+    # leveza no celular
+    for o in keep.values():
+        dec = o.modifiers.new("Reduz", "DECIMATE"); dec.ratio = 0.55
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_move_to_index(modifier="Reduz", index=0)
+        bpy.ops.object.modifier_apply(modifier="Reduz")
+    # tudo numa malha só, presa ao esqueleto principal
+    for x in bpy.context.selected_objects: x.select_set(False)
+    for o in (legs, body, keep["shirt"]): o.select_set(True)
+    bpy.context.view_layer.objects.active = legs
+    for o in (body, keep["shirt"]):
+        for mod in list(o.modifiers): o.modifiers.remove(mod)
+    bpy.ops.object.join()
+    bpy.data.objects.remove(a2, do_unlink=True)
+    return legs
+
+body = build_hybrid() if BODY == "hibrido" else build_beta() if BODY == "beta" else build_mannequin()
 me = body.data
 bpy.context.view_layer.update()
 zs = [(body.matrix_world @ v.co).z for v in me.vertices]
@@ -233,7 +351,7 @@ bpy.ops.export_scene.gltf(
     filepath=OUT, export_format="GLB", export_animation_mode="NLA_TRACKS",
     export_skins=True, export_morph=False, export_yup=True, export_apply=False,
     export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=True,
-    export_anim_slide_to_zero=True, export_materials="EXPORT",
+    export_anim_slide_to_zero=True, export_materials="EXPORT", export_image_format="JPEG", export_jpeg_quality=82,
 )
 json.dump(meta, open(META, "w"), indent=1)
 print("OK", OUT, os.path.getsize(OUT))

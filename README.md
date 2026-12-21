@@ -176,7 +176,8 @@ Os jogadores vêm de `public/assets/models/jogador.glb`: o esqueleto e as anima�
 
 - junta os FBX do Mixamo num único GLB, uma animação por arquivo;
 - remove o deslocamento embutido (ex.: a corrida anda 3,8 m sozinha), porque quem move o boneco é o jogo;
-- pega a malha do Beta (de `Soccer_Header_1.fbx`), reduz os polígonos pela metade para rodar bem no celular e pinta por região: camisa no tronco, short no quadril e nas coxas, pele no resto. O jogo troca a cor da camisa e do short de cada dupla.
+- monta um corpo "híbrido": rosto, braços e camisa realistas do personagem Ch01 (de `Ch01.fbx`, com textura de pele e normal map reduzidas para 1024 px) sobre o short, as pernas e os pés do Beta (de `Soccer_Header_1.fbx`). O Ch01 tem proporções um pouco diferentes, então o script encaixa o esqueleto dele no do Beta antes de juntar. A pele das pernas recebe o tom médio dos braços. O jogo pinta a camisa (por cima da textura) e o short com as cores de cada dupla;
+- passe `beta` ou `manequim` como 4º argumento para gerar os corpos antigos.
 - com o argumento `manequim` no fim do comando, usa o boneco antigo de elipsoides.
 
 Para gerar de novo (por exemplo, com novas animações ou o personagem definitivo):
@@ -195,7 +196,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-**Do Mixamo, ainda dá para usar:** um pulo simples. O saque e os ataques no chão já usam o chute de pênalti (Soccer Penalty Kick). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
+O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
 
 ### Arena
 
