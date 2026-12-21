@@ -19,7 +19,7 @@ FILES = {
     "Soccer_Header": "JumpHeader", "Header": "Header", "Header_Soccerball": "HeaderBall",
     "Kneeing_Soccerball": "ThighTouch", "Receive": "ChestTouch",
     "Flying_Bicycle_Kick": "SharkAttack", "Victory": "Celebrate",
-    "Soccer_Penalty_Kick": "Kick", "Jumping_Down": "Jump",
+    "Soccer_Penalty_Kick": "Kick", "Jumping_Down": "Jump", "Soccer_Pass": "Pass",
 }
 
 def find(name):
@@ -44,6 +44,11 @@ base_action = arm.animation_data.action
 
 actions = {}
 meta = {}
+
+def hips_height_curve(act):
+    for fc in fcurves(act):
+        if fc.data_path == f'pose.bones["{P}Hips"].location' and fc.array_index == 1: return fc
+idle_h = hips_height_curve(base_action).keyframe_points[0].co[1]
 for src_name, anim in FILES.items():
     if src_name == "Idle":
         act = base_action
@@ -64,6 +69,12 @@ for src_name, anim in FILES.items():
             v0 = fc.keyframe_points[0].co[1]
             for k in fc.keyframe_points:
                 k.co[1] = v0; k.handle_left[1] = v0; k.handle_right[1] = v0
+    # Animações baixadas com outro personagem (altura diferente): alinha a altura do quadril à do Idle.
+    if anim in ("Pass",):
+        fc = hips_height_curve(act); d = idle_h - fc.keyframe_points[0].co[1]
+        print("ajuste quadril", anim, d)
+        for k in fc.keyframe_points:
+            k.co[1] += d; k.handle_left[1] += d; k.handle_right[1] += d
     f0, f1 = act.frame_range
     meta[anim] = {"frames": [int(f0), int(f1)]}
     actions[anim] = act

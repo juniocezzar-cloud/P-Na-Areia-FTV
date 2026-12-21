@@ -35,9 +35,9 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   touch_peito: { group: "ChestTouch", from: 0.05, to: 0.85, loop: false, speed: 1.2 },
   touch_coxa: { group: "ThighTouch", from: 0.1, to: 0.63, loop: false, speed: 1 },
   // Pé: perna esticada para a frente (trecho final do chute, mais lento).
-  touch_pe: { group: "Kick", from: 0.72, to: 1.15, loop: false, speed: 0.9 },
+  touch_pe: { group: "Pass", from: 0.42, to: 1.25, loop: false, speed: 1.3 },
   // Chapa (ataque no chão): o pé chega na bola ~0,1 s depois do início.
-  kick: { group: "Kick", from: 0.68, to: 1.3, loop: false, speed: 1.1 },
+  kick: { group: "Pass", from: 0.38, to: 1.2, loop: false, speed: 1.5 },
   // Saque: passada, perna de trás vai atrás e chuta; contato em 0,8 s (0,3 s depois do início).
   serve: { group: "Kick", from: 0.5, to: 1.35, loop: false, speed: 1 },
   shark: { group: "SharkAttack", from: 0.15, to: 0.7, loop: false, speed: 1.1 },
@@ -135,7 +135,7 @@ export class GltfPlayerView implements PlayerView {
       g.stop();
       g.enableBlending = true;
       // golpes rápidos misturam depressa, para o contato não "borrar"
-      g.blendingSpeed = /Kick|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : 0.12;
+      g.blendingSpeed = /Kick|Pass|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : 0.12;
       this.groups.set(base, g);
     }
     // O loader converte segundos em quadros; descobrimos a taxa pelo tamanho da corrida (0,633 s).
