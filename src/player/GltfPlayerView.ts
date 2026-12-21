@@ -12,6 +12,7 @@ import type { Lighting } from "../render/Lighting";
 import type { BodyPart, PlayerAnim, PlayerState } from "./PlayerState";
 import type { PlayerView, UniformLook } from "./PlayerView";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { contactForHeight, SHARK_CLIP, sharkContactTime } from "./SharkTiming";
 
 /** Estampas dos uniformes: carregadas uma vez e compartilhadas por todos os jogadores. */
 const kitTextures = new Map<string, Texture>();
@@ -32,21 +33,6 @@ const CONTACT_BONES = ["Neck", "Head", "HeadTop_End", "Spine2", "LeftUpLeg", "Le
 /** Golpes em que o olhar se mistura pouco com a animação. */
 const STRONG = new Set<PlayerAnim>(["kick", "shark", "serve", "celebrate"]);
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
-/** Momento do golpe em que a parte do corpo está mais perto da altura `h` (sem ser antes de `earliest`). */
-function contactForHeight(table: Array<[number, number]>, h: number, earliest: number): number {
-  let best = table[table.length - 1][0], bestErr = Infinity;
-  for (let i = 0; i + 1 < table.length; i++) {
-    const [t0, h0] = table[i], [t1, h1] = table[i + 1];
-    for (let k = 0; k <= 8; k++) {
-      const t = t0 + (t1 - t0) * k / 8;
-      if (t < earliest) continue;
-      const err = Math.abs(h0 + (h1 - h0) * k / 8 - h);
-      if (err < bestErr) { bestErr = err; best = t; }
-    }
-  }
-  return best;
-}
 
 /** Arquivo do jogador: esqueleto Mixamo + corpo + animações (gerado por tools/blender/build_player_glb.py). */
 export const PLAYER_MODEL_URL = "assets/models/jogador.glb";
@@ -78,10 +64,12 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // giro parado: só os passos (o arquivo vem sem a rotação; quem gira é o jogo)
   turn_l: { group: "TurnL", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
   turn_r: { group: "TurnR", from: 0.05, to: 0.93, loop: false, speed: 1.9 },
-  // depois do shark: cambalhota de pernas para cima e queda de costas (trecho do Stumbling)...
-  fall: { group: "Dive", from: 1.0, to: 1.9, loop: false, speed: 1.2 },
-  // ...e o levantar da areia (Getting Up, a partir de sentado)
-  getup: { group: "GetUp", from: 0.3, to: 1.75, loop: false, speed: 1.3 },
+  // Quedas depois do shark (nunca em pé). De lado: mão na areia, deita de lado e senta (trecho do Stumbling)...
+  fall_side: { group: "Dive", from: 1.38, to: 2.3, loop: false, speed: 1.15 },
+  // ...e levanta da areia (Getting Up, a partir de sentado).
+  getup: { group: "GetUp", from: 0.15, to: 1.75, loop: false, speed: 1.4 },
+  // De quatro apoios: o fim do Backflip cai agachado com as mãos na areia (a pose abaixo baixa mais o corpo) e levanta.
+  fall_front: { group: "Backflip", from: 1.8, to: 3.0, loop: false, speed: 1 },
   // Pulo neutro (braços para cima, pernas soltas), do impulso até a aterrissagem.
   jump: { group: "Jump", from: 0.45, to: 1.4, loop: false, speed: 1 },
   // Cabeceio parado: cabeça vai na bola em ~0,55 s.
@@ -96,13 +84,15 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // Saque: passada, perna de trás vai atrás e chuta; contato em 0,8 s (0,3 s depois do início).
   // saque com corrida: começa nos dois últimos passos (o jogo anda junto, veja SERVE_RUN no Game)
   serve: { group: "Kick", from: 0.33, to: 1.35, loop: false, speed: 1.1, contact: 0.8 },
-  shark: { group: "SharkAttack", from: 0.05, to: 0.7, loop: false, speed: 1.1, contact: 0.3 },
+  // Shark: salto mortal para trás (Run To Flip), do último passo até antes de cair; o contato vai para o
+  // momento em que o pé passa pela altura da bola (veja SharkTiming).
+  shark: { group: "SharkFlip", from: SHARK_CLIP.from, to: SHARK_CLIP.to, loop: false, speed: SHARK_CLIP.speed },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
-const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", fall: "jump", getup: "idle" };
-/** Corpo deitado/rolando: a cabeça não acompanha a bola. */
-const NO_LOOK = new Set<PlayerAnim>(["fall", "getup"]);
+const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", shark: "jump", fall_side: "idle", fall_front: "idle", getup: "idle" };
+/** Corpo de cabeça para baixo, deitado ou rolando: a cabeça não acompanha a bola. */
+const NO_LOOK = new Set<PlayerAnim>(["shark", "fall_side", "fall_front", "getup"]);
 
 const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false, speed: 1.2, contact: 0.95 };
 
@@ -111,13 +101,23 @@ const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false,
  * ângulos (graus) em cada osso, no eixo local; sobem rápido no contato e voltam devagar.
  */
 type PoseKey = [bone: string, axis: "x" | "y" | "z", degrees: number];
-interface PoseLayer { keys: PoseKey[]; rise: number; hold: number; fall: number }
+interface PoseLayer {
+  keys: PoseKey[]; rise: number; hold: number; fall: number;
+  /** Quanto o corpo afunda (m) junto com a pose (pés entram um pouco na areia). */
+  sink?: number;
+}
 const POSES: Partial<Record<PlayerAnim, PoseLayer>> = {
   // Peito: tronco arqueado para trás (peito para cima), braços para trás, olhando a bola.
   touch_peito: {
     rise: 0.08, hold: 0.25, fall: 0.3,
     keys: [["Spine", "x", -18], ["Spine1", "x", -18], ["Spine2", "x", -14], ["Neck", "x", 12],
       ["LeftArm", "z", -35], ["RightArm", "z", 35]],
+  },
+  // Queda de quatro apoios: corpo mais baixo, tronco mais inclinado e braços esticados até a areia.
+  fall_front: {
+    rise: 0.22, hold: 0.5, fall: 0.35, sink: 0.08,
+    keys: [["Spine", "x", 20], ["Spine1", "x", 18], ["Spine2", "x", 12], ["Neck", "x", -20],
+      ["LeftArm", "x", -35], ["RightArm", "x", -35]],
   },
   // Cabeceio: tronco vem para a frente e a cabeça "bate" na bola.
   touch_cabeca: {
@@ -212,8 +212,8 @@ export class GltfPlayerView implements PlayerView {
       g.stop();
       g.enableBlending = true;
       // golpes rápidos misturam depressa, para o contato não "borrar"
-      // (a queda mistura devagar: o corpo "desaba" do shark para o chão)
-      g.blendingSpeed = /Kick|Pass|Header|Chest|Shark|Thigh/.test(base) ? 0.3 : base === "Dive" ? 0.07 : 0.12;
+      // (a queda de lado mistura devagar: o corpo "desaba" do salto para a areia)
+      g.blendingSpeed = /Kick|Pass|Header|Chest|Thigh/.test(base) ? 0.3 : base === "SharkFlip" ? 0.2 : base === "Dive" ? 0.08 : 0.12;
       this.groups.set(base, g);
     }
     // O loader converte segundos em quadros; descobrimos a taxa pelo tamanho da corrida (0,633 s).
@@ -270,7 +270,8 @@ export class GltfPlayerView implements PlayerView {
     if (!g) return;
     const fps = this.fps.get(clip.group) ?? 60;
     // Com o momento do contato conhecido, começa `lead` segundos antes dele (sem passar do preparo do trecho).
-    const contact = clip.heights && contactY > 0 ? contactForHeight(clip.heights, contactY, (clip.from ?? 0) + lead * clip.speed) : clip.contact;
+    const contact = anim === "shark" && clip.group === "SharkFlip" ? sharkContactTime(lead, contactY)
+      : clip.heights && contactY > 0 ? contactForHeight(clip.heights, contactY, (clip.from ?? 0) + lead * clip.speed) : clip.contact;
     const fromSec = contact !== undefined ? Math.max(clip.from ?? 0, contact - lead * clip.speed) : clip.from;
     const from = fromSec !== undefined ? fromSec * fps : g.from;
     const to = clip.to !== undefined ? Math.min(g.to, clip.to * fps) : g.to;
@@ -291,6 +292,7 @@ export class GltfPlayerView implements PlayerView {
     if (t >= total) { this.pose = null; return; }
     const ease = (x: number) => x * x * (3 - 2 * x);
     const w = t < pose.rise ? ease(t / pose.rise) : t < pose.rise + pose.hold ? 1 : 1 - ease((t - pose.rise - pose.hold) / pose.fall);
+    if (pose.sink) (this.root.getChildren()[0] as TransformNode).position.y -= pose.sink * w;
     for (const [bone, axis, deg] of pose.keys) {
       const node = this.bones.get(bone);
       if (!node?.rotationQuaternion) continue;

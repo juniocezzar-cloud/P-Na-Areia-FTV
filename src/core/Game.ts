@@ -15,9 +15,9 @@ import { CapsulePlayerView } from "../player/CapsulePlayerView";
 import { GltfPlayerView } from "../player/GltfPlayerView";
 import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
-import { createPlayerState, isDown, type PlayerState } from "../player/PlayerState";
+import { createPlayerState, isBusy, isDown, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
+import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { positionAt, predictAtHeight, predictLanding, type Vec3Like } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
@@ -298,7 +298,8 @@ export class Game {
       this.arena.cheer();
       const who = this.autoplay ? `Ponto: ${this.hud.names[winner]}` : winner === 0 ? "Ponto seu!" : "Ponto da CPU";
       this.hud.toast(`${FAULT_TEXT[reason]}<br><small>${who}</small>`, 2);
-      for (const p of this.players) if (p.team === winner) setAnim(p, "celebrate");
+      // (quem está no salto do shark ou caído na areia termina o movimento antes)
+      for (const p of this.players) if (p.team === winner && !isBusy(p)) setAnim(p, "celebrate");
     });
     ev.on("touch", () => { this.manualSwitchLock = false; });
     ev.on("setOver", ({ winner, sets }) => {
@@ -500,12 +501,15 @@ export class Game {
     /** Onde o jogador precisa estar no contato (a parte do corpo fica na bola). */
     stepTo: { x: number; z: number };
     after: () => void;
+    /** Momento (s) do som do golpe, quando ele não toca logo no início (shark). */
+    cue?: number;
   } | null = null;
 
   private updateTouchSwing(dt: number): void {
     const sw = this.touchSwing;
     if (!sw) return;
     sw.t += dt;
+    if (sw.cue !== undefined && sw.t >= sw.cue) { this.sound?.swoosh(); sw.cue = undefined; }
     const nat = positionAt(sw.from, sw.vel, Math.min(sw.t, sw.lead));
     const cp = this.views[sw.p.id].contactPoint(sw.res.part);
     // O corpo dá um passo curto até a posição do contato (até ~4 m/s): quem encontra a bola é o jogador.
@@ -594,9 +598,13 @@ export class Game {
       else if (!p.pendingAction) p.reachTime += this.engine.getDeltaTime() / 1000;
     }
     for (const p of this.players) {
-      if (!p.pendingAction || p.cooldown > 0 || isDown(p)) continue;
-      const rel = ballInReach(at(p), ball);
+      if (!p.pendingAction || p.cooldown > 0 || isBusy(p)) continue;
+      // Shark: ataque com a bola alta perto da rede. O salto mortal começa agora, no chão (~0,6 s antes
+      // do contato), então ele é decidido pela bola mais adiante, não pelo alcance de agora.
+      const shark = p.pendingAction === "attack" ? sharkWindow(p, now, bv) : null;
+      const rel = shark ? shark.at.y : ballInReach(at(p), ball);
       if (rel === null) continue;
+      const hitBall = shark ? shark.at : ball;
 
       const action = p.pendingAction;
       p.pendingAction = null;
@@ -612,13 +620,14 @@ export class Game {
       // Timing: o humano é avaliado pelo momento do botão; a IA, por sorte + dificuldade.
       let timing: { grade: TimingGrade; quality: number };
       if (isHuman) {
-        timing = gradeTiming(p.pressAge, p.reachTime, Math.hypot(ball.x - p.x, ball.z - p.z));
+        const lateTime = shark ? 0 : p.reachTime;
+        timing = gradeTiming(p.pressAge, lateTime, Math.hypot(hitBall.x - p.x, hitBall.z - p.z) * (shark ? 0.6 : 1));
       } else {
         const q = Math.max(0.2, Math.min(1, 1 - this.rng() * 0.45 * this.ais[p.team].errorScale));
         timing = { grade: q >= 0.82 ? "perfeito" : "bom", quality: q };
       }
       p.reachTime = 0;
-      const res = planTouch(p, ball, action, {
+      const res = planTouch(p, hitBall, action, {
         teamTouches: before,
         partner,
         aimZ: aim.z,
@@ -627,11 +636,34 @@ export class Game {
         errorScale: isHuman ? 0.85 : this.ais[p.team].errorScale,
         rng: this.rng,
         tempo: this.tempo,
+        shark: !!shark,
       });
       // O golpe começa agora (preparo) e a bola sai no contato, conduzida até a parte do corpo.
-      const lead = leadNow;
-      setAnim(p, res.anim, lead, rel);
-      if (res.anim === "shark") this.sound?.swoosh();
+      let lead = shark ? shark.lead : leadNow;
+      let contactY = rel;
+      let stepTo: { x: number; z: number };
+      let cue: number | undefined;
+      if (res.anim === "shark") {
+        // Shark começado no ar (o jogador já tinha pulado): o salto mortal assume a subida do corpo
+        // (a animação já tem a altura do salto), e o golpe entra no meio do giro.
+        if (!p.onGround) { p.y = 0; p.vy = 0; p.onGround = true; contactY = hitBall.y; }
+        lead = Math.max(lead, 0.05);
+        // de costas para o alvo, com o pé do contato embaixo da bola; o corpo vira durante o último passo
+        const st = sharkStance(hitBall, res.target, lead, p.team);
+        stepTo = { x: st.x, z: st.z };
+        p.targetFacing = st.facing;
+        p.fall = this.rng() < 0.5 ? "side" : "front";
+        cue = Math.max(0, lead - 0.22);
+      } else {
+        // Distância da bola ao corpo no contato de cada golpe (o pé da chapa encontra a bola ~0,9 m à frente).
+        const reachAhead = { touch_pe: 0.9, kick: 0.9, touch_coxa: 0.33, touch_peito: 0.27, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
+        let dx = ball.x - p.x, dz = ball.z - p.z;
+        const dl = Math.hypot(dx, dz);
+        if (dl < 1e-3) { dx = Math.sin(p.facing); dz = Math.cos(p.facing); } else { dx /= dl; dz /= dl; }
+        stepTo = { x: ball.x - dx * reachAhead, z: ball.z - dz * reachAhead };
+        faceTowards(p, ball.x, ball.z, true);
+      }
+      setAnim(p, res.anim, lead, contactY);
       const after = () => {
         this.sound?.contact(res.part, Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
         if (!legal) return;
@@ -641,17 +673,10 @@ export class Game {
         else if (res.fundamental === "ataque" && Math.hypot(res.velocity.x, res.velocity.z) > 13) this.sound?.ooh();
         if (isHuman) this.hud.grade(timing.grade);
       };
-      // Distância da bola ao corpo no contato de cada golpe (o pé da chapa encontra a bola ~0,9 m à frente).
-      const reachAhead = { touch_pe: 0.9, kick: 0.9, shark: 0.95, touch_coxa: 0.33, touch_peito: 0.27, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
-      let dx = ball.x - p.x, dz = ball.z - p.z;
-      const dl = Math.hypot(dx, dz);
-      if (dl < 1e-3) { dx = Math.sin(p.facing); dz = Math.cos(p.facing); } else { dx /= dl; dz /= dl; }
-      const stepTo = { x: ball.x - dx * reachAhead, z: ball.z - dz * reachAhead };
-      faceTowards(p, ball.x, ball.z, true);
       // Durante o preparo o corpo para de correr (no chão) e só dá o passo do golpe.
       if (p.onGround) { p.vx = 0; p.vz = 0; }
       p.locked = true;
-      this.touchSwing = { p, res, lead, t: 0, from: { x: now.x, y: now.y, z: now.z }, vel: bv, planned: { x: ball.x, y: ball.y, z: ball.z }, stepTo, after };
+      this.touchSwing = { p, res, lead, t: 0, from: { x: now.x, y: now.y, z: now.z }, vel: bv, planned: { x: hitBall.x, y: hitBall.y, z: hitBall.z }, stepTo, after, cue };
       if (lead <= 0) this.updateTouchSwing(0);
       else this.ball.hold(now);
       break; // um toque por quadro

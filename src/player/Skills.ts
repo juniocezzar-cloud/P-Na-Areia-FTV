@@ -1,7 +1,8 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
 import { BALL, BODY_PARTS, PHYSICS, PLAYER, TEMPO, TOUCH_LEAD, type Tempo } from "../config/gameplay";
 import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
-import type { BodyPart, PlayerAction, PlayerAnim, PlayerState } from "./PlayerState";
+import { isBusy, type BodyPart, type PlayerAction, type PlayerAnim, type PlayerState } from "./PlayerState";
+import { SHARK_AIM_TURN, SHARK_CLIP, SHARK_FOOT, SHARK_SIDE_ANGLE, sharkContactTime, sharkFootAt } from "./SharkTiming";
 
 /**
  * Fundamentos e golpes do futevôlei como funções puras: dado o jogador, a bola e o
@@ -28,6 +29,8 @@ export interface TouchContext {
   errorScale: number;
   /** Ritmo da partida (altura das bolas); padrão: normal. */
   tempo?: Tempo;
+  /** Shark attack: salto mortal com a bola alta (o corpo sai do chão junto com o golpe). */
+  shark?: boolean;
   rng: () => number;
 }
 
@@ -79,6 +82,62 @@ export function relaunchFrom(planned: Vec3Like, v: Vec3Like, actual: Vec3Like): 
   const v2 = solveByTime(actual, target, land.t);
   // Só ataques (que cruzam a rede) precisam da checagem de altura sobre a rede.
   return Math.sign(actual.x) !== Math.sign(target.x) ? ensureNetClearance(actual, v2, target) : v2;
+}
+
+/** Shark: limites da bola no contato e distância que o corpo anda no último passo. */
+export const SHARK = {
+  /** Mais cedo (s antes do contato) que o golpe pode começar: o último passo do salto. */
+  maxLead: (SHARK_FOOT[SHARK_FOOT.length - 1][0] - SHARK_CLIP.from) / SHARK_CLIP.speed,
+  /** Mais tarde: com menos que isso o corpo não teria tempo de girar. */
+  minLead: 0.3,
+  /** Altura da bola no contato (m): o pé passa por ~1,9 a ~2,4 m (até 35 cm a mais com o "ímã"). */
+  minH: 1.9,
+  maxH: 2.75,
+  /** Distância horizontal até a bola que o último passo cobre. */
+  reach: 1.3,
+  /** Só perto da rede (m). */
+  maxNetDist: 3.4,
+};
+
+export interface SharkPlan {
+  /** Segundos até o contato (o golpe começa agora). */
+  lead: number;
+  /** Onde a bola vai estar no contato. */
+  at: Vec3Like;
+}
+
+/**
+ * Dá para fazer o shark nesta bola? Procura o momento mais cedo em que a bola, já descendo perto da
+ * rede no nosso lado, passa na altura do pé do salto mortal (com o salto começando agora).
+ */
+export function sharkWindow(p: PlayerState, ball: Vec3Like, vel: Vec3Like): SharkPlan | null {
+  if (!p.onGround || p.locked || isBusy(p)) return null;
+  const side = teamSide(p.team);
+  for (let t = SHARK.maxLead; t >= SHARK.minLead - 1e-6; t -= 0.02) {
+    const b = positionAt(ball, vel, t);
+    if (vel.y - PHYSICS.gravity * t > 0.8) break; // ainda subindo (e antes disso também)
+    if (b.y < SHARK.minH || b.y > SHARK.maxH) continue;
+    if (Math.sign(b.x) !== side || Math.abs(b.x) > SHARK.maxNetDist) continue;
+    if (Math.hypot(b.x - p.x, b.z - p.z) > SHARK.reach) continue;
+    const [footH] = sharkFootAt(sharkContactTime(t, b.y));
+    if (Math.abs(footH - b.y) > 0.3) continue;
+    return { lead: t, at: b };
+  }
+  return null;
+}
+
+/**
+ * Onde o corpo fica e para onde olha no shark: de lado para a rede (ombro esquerdo para ela), virado
+ * um pouco para o alvo; o giro para trás leva os pés para o lado da rede e a cabeça para longe dela.
+ * O pé do contato fica na bola, à frente do corpo.
+ */
+export function sharkStance(at: Vec3Like, target: Vec3Like, lead: number, team: TeamId): { x: number; z: number; facing: number } {
+  const toNet = Math.atan2(-teamSide(team), 0);
+  const aim = Math.atan2(target.x - at.x, target.z - at.z) - toNet;
+  const aimOff = Math.max(-1, Math.min(1, Math.atan2(Math.sin(aim), Math.cos(aim))));
+  const facing = toNet + SHARK_SIDE_ANGLE + SHARK_AIM_TURN * aimOff;
+  const [, ahead] = sharkFootAt(sharkContactTime(lead, at.y));
+  return { x: at.x - Math.sin(facing) * ahead, z: at.z - Math.cos(facing) * ahead, facing };
 }
 
 /** A bola está ao alcance do jogador? Retorna a altura relativa aos pés, ou null. */
@@ -154,11 +213,11 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
       name = `Pingo${part === "cabeca" ? " de cabeça" : ""} ${direction(ball.z, target.z)}`;
     } else if (attacking) {
       fundamental = "ataque";
-      const airborne = !p.onGround;
+      const airborne = !p.onGround || !!ctx.shark;
       // No futevôlei o ataque é quase sempre de pé (chapa no chão, shark no ar);
       // o cabeceio só quando a bola está alta demais para a perna.
       // (a chapa no chão alcança até ~1,3 m; acima disso, cabeceio)
-      part = rel >= (airborne ? 2.2 : 1.3) ? "cabeca" : "pe";
+      part = ctx.shark ? "pe" : rel >= (airborne ? 2.2 : 1.3) ? "cabeca" : "pe";
       const shot = part === "cabeca" ? "Cabeceio" : airborne ? "Shark attack" : "Chapa";
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err, noise);
@@ -194,7 +253,7 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
   if (fundamental === "levantada" || fundamental === "recepcao" || fundamental === "passe_por_cima") {
     name += ` de ${PART_NAME[part]}`;
   }
-  return { fundamental, part, anim: animFor(part, fundamental, !p.onGround), velocity, spin, name, target };
+  return { fundamental, part, anim: animFor(part, fundamental, !p.onGround || !!ctx.shark), velocity, spin, name, target };
 }
 
 /** Saque: chute da bola parada na areia, por cima da rede, no fundo da quadra adversária. */
@@ -256,17 +315,30 @@ export function solveByTime(a: Vec3Like, b: Vec3Like, t: number): Vec3Like {
   return { x: (b.x - a.x) / t, y: (b.y - a.y + 0.5 * g * t * t) / t, z: (b.z - a.z) / t };
 }
 
-/** Garante que a trajetória passe por cima da rede; se não, aumenta o tempo de voo. */
+/**
+ * Meia espessura do colisor da rede (caixa de 30 cm em Court.createNet) mais o raio da bola:
+ * a bola encosta na rede quando o centro dela chega a essa distância do meio.
+ */
+const NET_FACE = 0.15 + BALL.radius;
+
+/**
+ * Garante que a trajetória passe por cima da rede; se não, aumenta o tempo de voo.
+ * Confere o meio da rede (com folga) e as duas faces do colisor: uma bola batida de perto da rede,
+ * ainda subindo, pode passar alta no meio e mesmo assim bater na face de cá.
+ */
 function ensureNetClearance(a: Vec3Like, v: Vec3Like, target: Vec3Like): Vec3Like {
   const g = PHYSICS.gravity;
   const clearance = COURT.netHeight + 0.25;
+  const faceClear = COURT.netHeight + BALL.radius + 0.05;
+  const s = Math.sign(a.x) || 1;
   let vel = v;
   for (let i = 0; i < 12; i++) {
-    if (Math.abs(vel.x) < 1e-3) return vel;
-    const tNet = -a.x / vel.x;
-    if (tNet <= 0) return vel;
-    const yNet = a.y + vel.y * tNet - 0.5 * g * tNet * tNet;
-    if (yNet >= clearance) return vel;
+    if (Math.abs(vel.x) < 1e-3 || Math.sign(vel.x) === s) return vel;
+    const yAt = (x: number) => {
+      const t = (x - a.x) / vel.x;
+      return t <= 0 ? Infinity : a.y + vel.y * t - 0.5 * g * t * t;
+    };
+    if (yAt(0) >= clearance && yAt(s * NET_FACE) >= faceClear && yAt(-s * NET_FACE) >= faceClear) return vel;
     const tTotal = Math.abs((target.x - a.x) / vel.x);
     vel = solveByTime(a, target, tTotal * 1.12);
   }

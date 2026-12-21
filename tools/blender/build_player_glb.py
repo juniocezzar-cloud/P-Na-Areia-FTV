@@ -21,13 +21,16 @@ FILES = {
     "Idle": "Idle", "Running": "Run", "Running_Backward": "RunBack",
     "Soccer_Header": "JumpHeader", "Header": "Header", "Header_Soccerball": "HeaderBall",
     "Kneeing_Soccerball": "ThighTouch", "Receive": "ChestTouch",
-    "Flying_Bicycle_Kick": "SharkAttack", "Victory": "Celebrate",
+    "Victory": "Celebrate",
     "Soccer_Penalty_Kick": "Kick", "Jumping_Down": "Jump", "Soccer_Pass": "Pass",
     # deslocamento e base de espera
     "Goalkeeper_Idle": "Ready", "Left_Strafe": "StrafeL", "Right_Strafe": "StrafeR",
     "Left_Turn": "TurnL", "Right_Turn": "TurnR",
-    # queda depois do shark (levantar deitado de costas) e mergulho do defensor
-    "Getting_Up": "GetUp", "Stumbling": "Dive",
+    # shark: último passo, alavanca e salto mortal para trás (mantém a altura do quadril do arquivo)
+    "Run_To_Flip": "SharkFlip",
+    # quedas depois do shark: de lado (trecho do Stumbling) e levantar da areia (Getting Up);
+    # de quatro apoios (aterrissagem agachada do Backflip, com as mãos na areia)
+    "Stumbling": "Dive", "Getting_Up": "GetUp", "Backflip": "Backflip",
 }
 
 def find(name):

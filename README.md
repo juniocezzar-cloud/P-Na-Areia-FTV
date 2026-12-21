@@ -57,7 +57,7 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
   | Golpe | Como sai |
   |---|---|
   | **Chapa** | ATAQUE com a bola na altura do corpo, sem pular |
-  | **Shark attack** | ATAQUE de pé durante o pulo |
+  | **Shark attack** | ATAQUE com a bola alta descendo perto da rede (~0,6 s antes dela chegar a ~2,4 m): o jogador sai do chão sozinho num salto mortal para trás, com os pés indo para o lado da rede. Também sai com ATAQUE de pé durante o pulo |
   | **Cabeceio** | ATAQUE com a bola alta (pule para cabecear perto da rede) |
   | **Pingo** | PINGO: bola curta, que passa raspando a rede e cai logo depois dela |
 
@@ -65,7 +65,7 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 - **Timing:** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
 - **Saque com barra de força:** é um chute com a bola parada na areia, com corrida de dois passos (o sacador espera atrás da bola, um pouco à esquerda). Aperte TOQUE ou ATAQUE uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
 - **Bloqueio:** quando o adversário vai atacar, a dupla se divide como no futevôlei de alto nível: um fica colado na rede e o outro no fundo, na diagonal. Pule (PULO) perto da rede junto com o atacante: se a bola bater no seu corpo (do quadril à cabeça, acima da rede), é bloqueio. O bloqueio seco devolve a bola para o lado de lá; o amortecido sobe no seu lado para o parceiro jogar. O bloqueio conta como um toque da dupla, e o saque não pode ser bloqueado.
-- **Depois do shark** o atacante cai de costas na areia e leva ~1,8 s para levantar; o parceiro assume a jogada.
+- **Shark de verdade:** no último passo o atacante fica de lado para a rede (ombro esquerdo para ela), dá a alavanca com a perna, deita para trás no ar e chuta com o corpo quase de cabeça para baixo. No giro, os **pés** vão para o lado da rede e a cabeça vai para longe dela. **Depois do shark ele nunca cai em pé:** sorteia entre cair meio de lado (mão na areia, deita de lado, senta e levanta, ~2 s) e cair de quatro apoios (mãos e pés na areia, ~1,2 s). Enquanto está na areia, o parceiro assume a jogada.
 - **Ritmo:** as bolas de recepção e levantada são mais baixas e rápidas no nível difícil (perto do futevôlei profissional, ~1 s entre toques) e mais altas no fácil (`TEMPO` em `src/config/gameplay.ts`).
 - Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
 - A câmera começa na **panorâmica** (visão de transmissão, com a quadra inteira). O botão 🎥 troca para a terceira pessoa.
@@ -204,7 +204,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o tubarão usa a bicicleta e o pulo usa Jumping Down. Com a bola em jogo, o jogador parado fica na base de espera (Goalkeeper Idle), anda de lado de frente para a rede (Left/Right Strafe) e gira no lugar com passinhos (Left/Right Turn, sem a rotação do quadril: quem gira é o jogo). Depois do shark, o trecho da cambalhota do Stumbling faz a queda de costas e o Getting Up faz o levantar. No saque, o jogo anda com o boneco junto com os passos da corrida do pênalti (tabela `SERVE_RUN` em `src/core/Game.ts`). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
+O saque usa o chute de pênalti (Soccer Penalty Kick), a chapa usa o passe (Soccer Pass), o shark usa o salto mortal do Run To Flip (a partir do último passo; tempos em `src/player/SharkTiming.ts`) e o pulo usa Jumping Down. Com a bola em jogo, o jogador parado fica na base de espera (Goalkeeper Idle), anda de lado de frente para a rede (Left/Right Strafe) e gira no lugar com passinhos (Left/Right Turn, sem a rotação do quadril: quem gira é o jogo). Depois do shark há duas quedas: de lado (trecho do Stumbling em que o corpo cai com uma mão na areia e senta, seguido do Getting Up) e de quatro apoios (aterrissagem agachada do Backflip, com uma pose somada que baixa o corpo e leva as mãos até a areia). No saque, o jogo anda com o boneco junto com os passos da corrida do pênalti (tabela `SERVE_RUN` em `src/core/Game.ts`). Para trocar o atleta, baixe outro personagem "With Skin" e mude `BODY_FBX` no script.
 
 ### Arena
 
