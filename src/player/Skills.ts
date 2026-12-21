@@ -154,10 +154,22 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
 }
 
 /** Saque: chute da bola parada na areia, por cima da rede, no fundo da quadra adversária. */
-export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale: number, rng: () => number): TouchResult {
+/** Onde o saque cai (m a partir da rede) para uma força 0..1. Acima de ~0.92 sai pelo fundo. */
+export function serveDepth(power: number): number {
+  return 1.6 + Math.max(0, Math.min(1, power)) * 8;
+}
+
+/** O arrasto do ar encurta o voo em ~8%: miramos um pouco além para a bola cair onde a barra indica. */
+const SERVE_DRAG_COMP = 1 / 0.92;
+
+/** Força do saque que cai no ponto mais seguro da quadra (a IA e o autoplay usam valores em volta disso). */
+export const SERVE_POWER_SAFE = 0.55;
+
+export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale: number, rng: () => number, power?: number): TouchResult {
   const opp = -teamSide(team);
+  const depth = power === undefined ? 5 + rng() * 2.8 : serveDepth(power) * SERVE_DRAG_COMP + (rng() * 2 - 1) * 0.35 * errorScale;
   const target = {
-    x: opp * (5 + rng() * 2.8),
+    x: opp * depth,
     y: 0,
     z: clamp(aimZ * 3.4 + (rng() * 2 - 1) * 0.8 * errorScale, -COURT.halfWidth + 0.3, COURT.halfWidth - 0.3),
   };

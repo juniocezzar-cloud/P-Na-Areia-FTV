@@ -35,7 +35,7 @@ Partida 2x2: você controla a sua dupla (laranja) contra a dupla da CPU (azul). 
 
 - **Mira:** quando é a vez da sua dupla atacar, aparecem dois alvos na quadra adversária (amarelo = ataque, roxo = pingo). O joystick move a mira: para os lados escolhe **paralela** ou **diagonal**, e para frente manda a bola mais **no fundo**. O nome do golpe aparece na tela (ex.: "Shark attack na diagonal no fundo").
 - **Timing:** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
-- **Saque:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE e use o joystick para mirar (o alvo amarelo mostra para onde).
+- **Saque com barra de força:** é um chute com a bola parada na areia. Aperte TOQUE ou ATAQUE uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
 - Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
 - A câmera começa na **panorâmica** (visão de transmissão, com a quadra inteira). O botão 🎥 troca para a terceira pessoa.
 
@@ -166,7 +166,7 @@ python3 -m venv .venv-blender
 
 Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
 
-**Faltam do Mixamo:** o personagem com pele ("With Skin"), um pulo simples e um chute (chapa/saque). Hoje o chute usa a animação de coxa.
+**Do Mixamo, ainda dá para usar:** o personagem com pele (o "Beta", que veio junto nos últimos FBX) no lugar do manequim, e um pulo simples. O saque e os ataques no chão já usam o chute de pênalti (Soccer Penalty Kick).
 
 ### Arena
 

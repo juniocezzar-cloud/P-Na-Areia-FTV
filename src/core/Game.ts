@@ -17,7 +17,7 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, gradeTiming, planServe, planTouch, shotTarget, type TimingGrade } from "../player/Skills";
+import { ballInReach, gradeTiming, planServe, planTouch, serveDepth, SERVE_POWER_SAFE, shotTarget, type TimingGrade } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { predictAtHeight, predictLanding } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
@@ -256,6 +256,7 @@ export class Game {
 
     for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt);
 
+    if (this.rules.phase !== "saque" && this.serveMeter !== null) { this.serveMeter = null; this.hud.servePower(null); }
     if (this.rules.phase === "saque") this.handleServe(human);
     else if (this.rules.phase === "jogo") this.handleContacts(human);
 
@@ -268,6 +269,15 @@ export class Game {
     this.hud.update(this.rules.snapshot(), dt, this.fpsAvg, this.quality.level);
   }
 
+  /** Tempo desde que a barra de força do saque foi ligada (null = desligada). */
+  private serveMeter: number | null = null;
+
+  /** Força atual da barra: sobe e desce (0 → 1 → 0) em 1,7 s. */
+  private get servePower(): number {
+    const t = ((this.serveMeter ?? 0) / 1.7) % 1;
+    return t < 0.5 ? t * 2 : 2 - t * 2;
+  }
+
   private handleServe(human: PlayerCommand): void {
     const team = this.rules.servingTeam;
     const server = this.players.find((p) => p.team === team && p.slot === this.rules.server[team])!;
@@ -275,14 +285,27 @@ export class Game {
     server.x = this.rules.serverSpot(team).x;
     faceTowards(server, 0, server.z * 0.5);
     this.ball.hold({ x: server.x - side * 0.35, y: 0.11, z: server.z });
+    const isHuman = server.id === this.controlledId && team === 0 && !this.autoplay;
+    // Barra de força: 1º toque liga a barra (ela vai e volta), 2º toque trava a força e saca.
+    if (isHuman && this.serveMeter !== null) {
+      this.serveMeter += this.engine.getDeltaTime() / 1000;
+      this.hud.servePower(this.servePower);
+    }
     if (!server.pendingAction) return;
 
     server.pendingAction = null;
-    const isHuman = server.id === this.controlledId && team === 0 && !this.autoplay;
+    if (isHuman && this.serveMeter === null) {
+      this.serveMeter = 0;
+      this.hud.servePower(0);
+      return;
+    }
+    const power = isHuman ? this.servePower : undefined;
+    this.serveMeter = null;
+    this.hud.servePower(null);
     const aimZ = isHuman ? human.moveZ : this.ais[team].decisions.get(server.id)?.aimZ ?? 0;
     const err = isHuman ? 0.8 : this.ais[team].errorScale;
     const from = { x: server.x - side * 0.35, y: 0.25, z: server.z };
-    const res = planServe(team, from, aimZ, err, this.rng);
+    const res = planServe(team, from, aimZ, err, this.rng, power);
     this.ball.launch(from, res.velocity, res.spin);
     setAnim(server, "kick");
     server.locked = false;
@@ -364,7 +387,8 @@ export class Game {
     const myAttack = phase === "jogo" && this.rules.touchTeam === 0 && this.rules.touches >= 1 &&
       this.rules.canTouch(me.id, 0) && (land === null || land.x < 0);
     if (!this.autoplay && (mySaque || myAttack)) {
-      const a = mySaque ? { x: 6.4, y: 0, z: Math.max(-4.2, Math.min(4.2, aim.z * 3.4)) } : shotTarget(0, "attack", aim.z, aim.depth);
+      const sx = serveDepth(this.serveMeter === null ? SERVE_POWER_SAFE : this.servePower);
+      const a = mySaque ? { x: sx, y: 0, z: Math.max(-4.2, Math.min(4.2, aim.z * 3.4)) } : shotTarget(0, "attack", aim.z, aim.depth);
       this.aimAttack.show(a.x, a.z, "attack", dt);
       if (myAttack) {
         const pg = shotTarget(0, "pingo", aim.z, aim.depth);

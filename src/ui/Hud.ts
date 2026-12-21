@@ -16,6 +16,8 @@ export class Hud {
   private shotEl: HTMLDivElement;
   private gradeEl: HTMLDivElement;
   private fpsEl: HTMLDivElement;
+  private powerEl: HTMLDivElement;
+  private needleEl: HTMLDivElement;
   private toastTimer = 0;
   private shotTimer = 0;
   private gradeTimer = 0;
@@ -40,6 +42,11 @@ export class Hud {
       </div>
       <div class="shot" style="opacity:0"></div>
       <div class="grade" style="opacity:0"></div>
+      <div class="power hidden">
+        <div class="power-label">FORÇA DO SAQUE <small>toque de novo para sacar</small></div>
+        <div class="power-bar"><div class="power-out"></div><div class="power-needle"></div></div>
+        <div class="power-ends"><span>curto</span><span>meio</span><span>fundo</span></div>
+      </div>
       <div class="toast" style="opacity:0"></div>
       <div class="fps"></div>`;
     parent.appendChild(this.el);
@@ -51,6 +58,8 @@ export class Hud {
     this.shotEl = this.el.querySelector(".shot")!;
     this.gradeEl = this.el.querySelector(".grade")!;
     this.fpsEl = this.el.querySelector(".fps")!;
+    this.powerEl = this.el.querySelector(".power")!;
+    this.needleEl = this.el.querySelector(".power-needle")!;
     this.el.querySelector("[data-cam]")!.addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); onCamera(); });
     this.el.querySelector("[data-pause]")!.addEventListener("click", onPause);
     const full = this.el.querySelector<HTMLButtonElement>("[data-full]")!;
@@ -94,6 +103,12 @@ export class Hud {
   }
 
   /** Nota do tempo do toque do jogador. */
+  /** Barra de força do saque: 0..1 mostra a agulha; null esconde. */
+  servePower(p: number | null): void {
+    this.powerEl.classList.toggle("hidden", p === null);
+    if (p !== null) this.needleEl.style.left = `${(p * 100).toFixed(1)}%`;
+  }
+
   grade(g: TimingGrade): void {
     this.gradeEl.textContent = GRADE_TEXT[g];
     this.gradeEl.className = `grade ${g}`;

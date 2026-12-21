@@ -30,7 +30,7 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   touch_peito: { group: "ChestTouch", from: 0.15, to: 1.3, loop: false, speed: 1.4 },
   touch_coxa: { group: "ThighTouch", from: 0.1, to: 0.63, loop: false, speed: 1 },
   touch_pe: { group: "ThighTouch", from: 0.15, to: 0.63, loop: false, speed: 1.2 },
-  kick: { group: "ThighTouch", from: 0.1, to: 0.63, loop: false, speed: 1.4 },
+  kick: { group: "Kick", from: 0.6, to: 1.4, loop: false, speed: 1.25 },
   shark: { group: "SharkAttack", loop: false, speed: 1.2 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };

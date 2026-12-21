@@ -141,3 +141,24 @@ button { touch-action: manipulation; }
 .grade.bom { background: #f1c40f; color: #06324a; }
 .grade.cedo, .grade.atrasado { background: #e74c3c; color: #fff; }
 .toast { top: 46%; }
+
+/* Barra de força do saque */
+.power {
+  position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); width: min(46vw, 360px);
+  pointer-events: none; text-align: center; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.7);
+}
+.power.hidden { display: none; }
+.power-label { font-weight: 900; font-size: clamp(.7rem, 2vw, .9rem); letter-spacing: .05em; margin-bottom: .25rem; }
+.power-label small { display: block; font-weight: 600; opacity: .85; letter-spacing: 0; text-transform: none; }
+.power-bar {
+  position: relative; height: 14px; border-radius: 999px; border: 2px solid rgba(255,255,255,.85); overflow: visible;
+  background: linear-gradient(90deg, #f1c40f 0%, #2ecc71 25%, #2ecc71 70%, #f39c12 88%, #e74c3c 92%);
+  box-shadow: 0 2px 8px rgba(0,0,0,.45);
+}
+.power-out { position: absolute; right: 0; top: 0; bottom: 0; width: 8%; background: repeating-linear-gradient(45deg, #c0392b 0 4px, #e74c3c 4px 8px); border-radius: 0 999px 999px 0; }
+.power-needle {
+  position: absolute; top: -6px; bottom: -6px; width: 6px; margin-left: -3px; left: 0;
+  background: #fff; border-radius: 3px; box-shadow: 0 0 0 2px #06324a, 0 0 8px rgba(255,255,255,.8);
+}
+.power-ends { display: flex; justify-content: space-between; font-size: .65rem; font-weight: 700; opacity: .9; margin-top: .15rem; text-transform: uppercase; }
+@media (max-height: 420px) { .power { bottom: 22%; } }

@@ -15,6 +15,7 @@ FILES = {
     "Soccer_Header": "JumpHeader", "Header": "Header", "Header_Soccerball": "HeaderBall",
     "Kneeing_Soccerball": "ThighTouch", "Receive": "ChestTouch",
     "Flying_Bicycle_Kick": "SharkAttack", "Victory": "Celebrate",
+    "Soccer_Penalty_Kick": "Kick",
 }
 
 def find(name):

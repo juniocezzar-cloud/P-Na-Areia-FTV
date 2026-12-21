@@ -6,7 +6,7 @@ Toda imagem, modelo, som ou HDRI que entrar no jogo precisa estar listado aqui, 
 
 | Asset | Onde está | Origem | Licença |
 |---|---|---|---|
-| Animações dos jogadores (Idle, Running, Running Backward, Soccer Header, Header, Header Soccerball, Kneeing Soccerball, Receive, Flying Bicycle Kick, Victory) | Dentro de `public/assets/models/jogador.glb` | [Mixamo](https://www.mixamo.com/) (Adobe), baixadas pelo dono do projeto | Termos do Mixamo: uso livre em jogos; os arquivos FBX originais **não** ficam no repositório |
+| Animações dos jogadores (Idle, Running, Running Backward, Soccer Header, Header, Header Soccerball, Kneeing Soccerball, Receive, Flying Bicycle Kick, Victory, Soccer Penalty Kick) | Dentro de `public/assets/models/jogador.glb` | [Mixamo](https://www.mixamo.com/) (Adobe), baixadas pelo dono do projeto | Termos do Mixamo: uso livre em jogos; os arquivos FBX originais **não** ficam no repositório |
 | Manequim articulado (corpo dos jogadores) | Dentro de `jogador.glb` | Gerado por `tools/blender/build_player_glb.py` | Do projeto |
 | Arena (arquibancada, torcida, placas, guarda-sóis, coqueiros, cadeira do árbitro) | Gerada em `src/court/Arena.ts` | Código | Do projeto |
 | Placas "Pé Na Areia" | Desenhadas em `src/court/Arena.ts` | Código | Do projeto |
