@@ -51,15 +51,18 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   const maxZ = COURT.halfWidth + PLAYER.outsideMargin;
   if (Math.abs(s.z) > maxZ) { s.z = Math.sign(s.z) * maxZ; s.vz = 0; }
 
-  // Direção do corpo acompanha o movimento
+  // Direção do corpo: no futevôlei o jogador recua de costas, olhando para a rede.
   const speed = Math.hypot(s.vx, s.vz);
-  if (speed > 0.6) s.facing = Math.atan2(s.vx, s.vz);
+  const towardNet = -side; // +1: rede em +x
+  const backing = speed > 0.6 && s.vx * towardNet < -0.55 * speed;
+  if (backing) s.facing = towardNet > 0 ? Math.PI / 2 : -Math.PI / 2;
+  else if (speed > 0.6) s.facing = Math.atan2(s.vx, s.vz);
 
   // Animação (as de toque têm prioridade até acabarem)
   s.animTime += dt;
   const busy = s.anim.startsWith("touch_") || s.anim === "kick" || s.anim === "shark" || s.anim === "celebrate";
   if (!busy || s.animTime > 0.45) {
-    const next = !s.onGround ? "jump" : speed > 0.8 ? "run" : "idle";
+    const next = !s.onGround ? "jump" : speed > 0.8 ? (backing ? "run_back" : "run") : "idle";
     if (next !== s.anim) { s.anim = next; s.animTime = 0; }
   }
 }

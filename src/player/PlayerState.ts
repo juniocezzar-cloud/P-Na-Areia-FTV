@@ -1,7 +1,7 @@
 import type { TeamId } from "../config/court";
 
 export type BodyPart = "pe" | "coxa" | "peito" | "cabeca";
-export type PlayerAnim = "idle" | "run" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "shark" | "celebrate";
+export type PlayerAnim = "idle" | "run" | "run_back" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "shark" | "celebrate";
 /** Ação pedida pelo jogador: toque/passe, ataque forte ou pingo (bola curta e colocada). */
 export type PlayerAction = "touch" | "attack" | "pingo";
 

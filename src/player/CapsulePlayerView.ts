@@ -102,7 +102,8 @@ export class CapsulePlayerView implements PlayerView {
     const pulse = Math.sin(t * Math.PI); // 0 -> 1 -> 0
     let legL = 0, legR = 0, lean = 0, headTilt = 0;
     switch (s.anim) {
-      case "run": {
+      case "run":
+      case "run_back": {
         const speed = Math.hypot(s.vx, s.vz);
         this.runPhase += dt * (6 + speed * 1.6);
         legL = Math.sin(this.runPhase) * 0.7;

@@ -12,6 +12,7 @@ import { KeyboardInput } from "../input/KeyboardInput";
 import { TouchInput, isTouchDevice } from "../input/TouchInput";
 import { FAULT_TEXT, MatchRules } from "../match/MatchRules";
 import { CapsulePlayerView } from "../player/CapsulePlayerView";
+import { GltfPlayerView } from "../player/GltfPlayerView";
 import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, type PlayerState } from "../player/PlayerState";
@@ -107,9 +108,19 @@ export class Game {
       [1, 0, "CPU 1", new Color3(0.12, 0.38, 0.75)],
       [1, 1, "CPU 2", new Color3(0.2, 0.55, 0.85)],
     ];
+    // Bonecos realistas (glTF com animações). Se o arquivo falhar, usa os bonecos simples.
+    let container: Awaited<ReturnType<typeof GltfPlayerView.loadContainer>> | null = null;
+    try {
+      container = await GltfPlayerView.loadContainer(this.scene);
+    } catch (err) {
+      console.warn("Modelo do jogador não carregou; usando bonecos simples.", err);
+    }
     defs.forEach(([team, slot, name, color], id) => {
       this.players.push(createPlayerState(id, team, slot, name));
-      this.views.push(new CapsulePlayerView(this.scene, this.lighting, color, name));
+      const shorts = team === 0 ? new Color3(0.12, 0.12, 0.14) : new Color3(0.95, 0.95, 0.95);
+      this.views.push(container
+        ? new GltfPlayerView(this.scene, this.lighting, container, color, shorts, name)
+        : new CapsulePlayerView(this.scene, this.lighting, color, name));
       this.commands.set(id, emptyCommand());
     });
 
