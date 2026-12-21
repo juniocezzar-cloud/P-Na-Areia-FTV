@@ -21,6 +21,8 @@ import { predictAtHeight } from "../ball/BallState";
 import { Lighting } from "../render/Lighting";
 import type { InputSource } from "../input/InputState";
 import { Hud } from "../ui/Hud";
+import { canFullscreen } from "../ui/MobileFixes";
+import { enterFullscreenLandscape } from "../ui/Overlays";
 import { enableHavok } from "./Physics";
 import type { QualityProfile } from "./Quality";
 import { createRng } from "./Random";
@@ -114,7 +116,8 @@ export class Game {
     }
     this.input = new InputManager(sources);
 
-    this.hud = new Hud(this.uiRoot, () => this.cameraRig.toggle(), () => this.onMenu());
+    this.hud = new Hud(this.uiRoot, () => this.cameraRig.toggle(), () => this.onMenu(),
+      isTouchDevice() && canFullscreen() ? () => void enterFullscreenLandscape() : null);
     this.setPlaying(false);
 
     this.bindRuleEvents();

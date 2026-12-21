@@ -3,9 +3,11 @@ import { Game } from "./core/Game";
 import { detectQuality, loadQualityChoice, resolveQuality, saveQualityChoice } from "./core/Quality";
 import { isTouchDevice } from "./input/TouchInput";
 import { StartScreen, type StartOptions } from "./ui/StartScreen";
+import { isIOS, isStandalone, preventBrowserZoom } from "./ui/MobileFixes";
 import { GameOverScreen, LoadingOverlay, RotateOverlay, enterFullscreenLandscape } from "./ui/Overlays";
 
 registerSW({ immediate: true });
+preventBrowserZoom();
 
 const QUALITY_LABEL = { baixa: "baixa", media: "média", alta: "alta" } as const;
 
@@ -50,7 +52,8 @@ async function boot(): Promise<void> {
   };
 
   let lastOptions = initial;
-  const startScreen = new StartScreen(ui, initial, QUALITY_LABEL[detectQuality()], start);
+  const startScreen = new StartScreen(ui, initial, QUALITY_LABEL[detectQuality()], start,
+    isIOS() && !isStandalone());
   const gameOver = new GameOverScreen(ui, () => start(lastOptions), () => { gameOver.hide(); startScreen.show(true); });
   const rotate = new RotateOverlay(ui, isTouchDevice());
 

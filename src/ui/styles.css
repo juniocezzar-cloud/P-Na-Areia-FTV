@@ -108,3 +108,7 @@ html, body {
 }
 @media (pointer: coarse) { .start .small { display: none; } }
 .rotate { background: var(--azul); }
+.tip { font-size: .8rem; background: rgba(0,0,0,.3); border-radius: 10px; padding: .4rem .8rem; max-width: 30rem; }
+/* Ocupa a tela toda, inclusive atrás da barra/entalhe do iPhone no modo tela de início */
+html, body, #game { height: 100dvh; }
+button { touch-action: manipulation; }

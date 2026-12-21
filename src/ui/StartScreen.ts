@@ -11,7 +11,7 @@ export interface StartOptions {
 export class StartScreen {
   private el: HTMLDivElement;
 
-  constructor(parent: HTMLElement, initial: StartOptions, detectedLabel: string, onStart: (o: StartOptions) => void) {
+  constructor(parent: HTMLElement, initial: StartOptions, detectedLabel: string, onStart: (o: StartOptions) => void, showIosTip = false) {
     const opts = { ...initial };
     this.el = document.createElement("div");
     this.el.className = "screen start";
@@ -31,6 +31,7 @@ export class StartScreen {
         <button class="chip" data-k="quality" data-v="media">Média</button>
         <button class="chip" data-k="quality" data-v="alta">Alta</button></div>
       <button class="btn" data-start>JOGAR</button>
+      ${showIosTip ? `<p class="tip">📲 Para jogar em <b>tela cheia</b> no iPhone: toque em <b>Compartilhar</b> ⬆️ e depois em <b>Adicionar à Tela de Início</b>. Abra o jogo pelo ícone criado.</p>` : ""}
       <p class="small">Celular: joystick à esquerda, botões à direita. Computador: WASD/setas, Espaço pula, J toque, K ataque, Q troca jogador, C câmera.</p>`;
     parent.appendChild(this.el);
 

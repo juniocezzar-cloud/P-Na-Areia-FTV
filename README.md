@@ -152,7 +152,8 @@ Não precisa criar conta em outro serviço: o GitHub Pages é gratuito para repo
 ### Abrir e instalar no celular
 
 - **iPhone (Safari):** abra o link → botão **Compartilhar** → **Adicionar à Tela de Início**. Abrindo pelo ícone, o jogo fica em tela cheia. No Safari comum, a barra do navegador continua aparecendo, porque o iPhone não permite tela cheia em sites.
-- **Android (Chrome):** abra o link → menu **⋮** → **Instalar app** (ou **Adicionar à tela inicial**). Ao tocar em JOGAR, o jogo também tenta entrar em tela cheia e travar na horizontal.
+- **Android (Chrome):** abra o link → menu **⋮** → **Instalar app** (ou **Adicionar à tela inicial**). Ao tocar em JOGAR, o jogo entra em tela cheia e trava na horizontal. Se sair da tela cheia (gesto de voltar), use o botão **⛶ Tela cheia** no topo.
+- O jogo bloqueia o zoom da página (pinça e duplo toque), que no iPhone acontecia ao usar o joystick e um botão ao mesmo tempo.
 - Jogue com o celular **deitado**. Em pé, aparece um aviso para girar.
 
 ### Alternativa: Vercel

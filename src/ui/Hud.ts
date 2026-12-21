@@ -10,7 +10,7 @@ export class Hud {
   private fpsEl: HTMLDivElement;
   private toastTimer = 0;
 
-  constructor(parent: HTMLElement, onCamera: () => void, onMenu: () => void) {
+  constructor(parent: HTMLElement, onCamera: () => void, onMenu: () => void, onFullscreen: (() => void) | null) {
     this.el = document.createElement("div");
     this.el.className = "hud";
     this.el.innerHTML = `
@@ -22,6 +22,7 @@ export class Hud {
         </div>
       </div>
       <div class="hud-buttons-top">
+        <button class="chip" data-full>⛶ Tela cheia</button>
         <button class="chip" data-cam>🎥 Câmera</button>
         <button class="chip" data-menu>☰</button>
       </div>
@@ -35,6 +36,13 @@ export class Hud {
     this.fpsEl = this.el.querySelector(".fps")!;
     this.el.querySelector("[data-cam]")!.addEventListener("click", (e) => { (e.target as HTMLElement).blur(); onCamera(); });
     this.el.querySelector("[data-menu]")!.addEventListener("click", onMenu);
+    const full = this.el.querySelector<HTMLButtonElement>("[data-full]")!;
+    if (onFullscreen) full.addEventListener("click", onFullscreen);
+    else full.remove();
+    // Some quando já está em tela cheia; volta se o jogador sair (ex.: gesto de voltar no Android).
+    const syncFull = () => full.classList.toggle("hidden", !!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", syncFull);
+    syncFull();
   }
 
   update(m: MatchSnapshot, dt: number, fps: number, qualityLabel: string): void {
