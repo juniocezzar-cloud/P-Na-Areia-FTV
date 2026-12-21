@@ -32,6 +32,15 @@ export class CapsulePlayerView implements PlayerView {
     this.shortsMat.albedoColor = shorts.clone();
   }
 
+  /** Boneco simples: altura fixa de cada parte, um pouco à frente do corpo. */
+  contactPoint(part: "pe" | "coxa" | "peito" | "cabeca"): { x: number; y: number; z: number } {
+    const h = { pe: 0.45, coxa: 0.8, peito: 1.35, cabeca: 1.85 }[part];
+    const f = this.root.rotation.y, p = this.root.position;
+    return { x: p.x + Math.sin(f) * 0.3, y: this.body.position.y + h, z: p.z + Math.cos(f) * 0.3 };
+  }
+
+  lookAt(): void { /* o boneco simples não vira a cabeça */ }
+
   constructor(scene: Scene, lighting: Lighting, color: Color3, name: string) {
     this.root = new TransformNode(`player_${name}`, scene);
     this.body = new TransformNode("body", scene);

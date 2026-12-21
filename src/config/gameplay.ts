@@ -34,11 +34,15 @@ export const PLAYER = {
 };
 
 /** Alturas de referência para escolher a parte do corpo (relativas aos pés). */
+/**
+ * Altura da bola (acima dos pés) para cada parte do corpo. Combinam com as poses das animações:
+ * o pé da chapa sobe de 0,4 a 0,9 m, a coxa fica em 0,9 a 1,05 m, o peito (agachado
+ * amortecendo) em 1,1 a 1,25 m e a cabeça em ~1,65 m.
+ */
 export const BODY_PARTS = {
-  foot: 0.55,
-  thigh: 0.95,
-  // O peito "amortece" inclinando o corpo para trás, então pega bolas um pouco mais altas.
-  chest: 1.75,
+  foot: 0.75,
+  thigh: 1.06,
+  chest: 1.45,
   // acima disso: cabeça
 };
 
@@ -49,3 +53,11 @@ export const AI_LEVELS: Record<Difficulty, { reaction: number; speed: number; er
   normal: { reaction: 0.2, speed: 0.92, error: 1.0, miss: 0.08 },
   dificil: { reaction: 0.1, speed: 1.0, error: 0.6, miss: 0.03 },
 };
+
+/**
+ * Preparo do golpe: a animação começa este tempo (s) antes do contato. O jogador decide o toque
+ * olhando onde a bola vai estar no fim do preparo; nesse intervalo a bola segue a trajetória dela,
+ * encosta na parte do corpo e só então sai (o corpo não "reage depois" da bola).
+ * Bolas rápidas encurtam o preparo (veja touchLead em Skills).
+ */
+export const TOUCH_LEAD = 0.17;

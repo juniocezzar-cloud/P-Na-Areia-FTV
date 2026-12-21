@@ -16,6 +16,8 @@ export interface PlayerState {
   vx: number; vy: number; vz: number;
   /** Direção para onde o corpo aponta (radianos, em torno de Y). */
   facing: number;
+  /** Para onde o corpo está girando (o giro é gradual, não instantâneo). */
+  targetFacing: number;
   onGround: boolean;
   /** Ação guardada esperando a bola chegar ao alcance. */
   pendingAction: PlayerAction | null;
@@ -27,6 +29,10 @@ export interface PlayerState {
   cooldown: number;
   anim: PlayerAnim;
   animTime: number;
+  /** Segundos entre o início do golpe e o contato com a bola (a animação começa antes do toque). */
+  animLead: number;
+  /** Altura da bola (acima dos pés) no contato: escolhe o momento do golpe que encontra a bola. */
+  animContactY: number;
   /** Travado (ex.: sacador antes do saque). */
   locked: boolean;
 }
@@ -35,8 +41,8 @@ export function createPlayerState(id: number, team: TeamId, slot: 0 | 1, name: s
   return {
     id, team, slot, name,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-    facing: team === 0 ? 0 : Math.PI,
+    facing: team === 0 ? 0 : Math.PI, targetFacing: team === 0 ? 0 : Math.PI,
     onGround: true, pendingAction: null, pendingTime: 0, pressAge: 0, reachTime: 0, cooldown: 0,
-    anim: "idle", animTime: 0, locked: false,
+    anim: "idle", animTime: 0, animLead: 0, animContactY: 0, locked: false,
   };
 }

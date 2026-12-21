@@ -9,7 +9,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Lighting } from "../render/Lighting";
-import type { PlayerAnim, PlayerState } from "./PlayerState";
+import type { BodyPart, PlayerAnim, PlayerState } from "./PlayerState";
 import type { PlayerView, UniformLook } from "./PlayerView";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 
@@ -27,6 +27,26 @@ function kitTexture(scene: Scene, kit: string, part: "camisa" | "short"): Textur
 }
 
 const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new Vector3(0, 0, 1);
+/** Ossos usados no olhar e no ponto de contato com a bola. */
+const CONTACT_BONES = ["Neck", "Head", "HeadTop_End", "Spine2", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "LeftToeBase", "RightFoot", "RightToeBase"];
+/** Golpes em que o olhar se mistura pouco com a animação. */
+const STRONG = new Set<PlayerAnim>(["kick", "shark", "serve", "celebrate"]);
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Momento do golpe em que a parte do corpo está mais perto da altura `h` (sem ser antes de `earliest`). */
+function contactForHeight(table: Array<[number, number]>, h: number, earliest: number): number {
+  let best = table[table.length - 1][0], bestErr = Infinity;
+  for (let i = 0; i + 1 < table.length; i++) {
+    const [t0, h0] = table[i], [t1, h1] = table[i + 1];
+    for (let k = 0; k <= 8; k++) {
+      const t = t0 + (t1 - t0) * k / 8;
+      if (t < earliest) continue;
+      const err = Math.abs(h0 + (h1 - h0) * k / 8 - h);
+      if (err < bestErr) { bestErr = err; best = t; }
+    }
+  }
+  return best;
+}
 
 /** Arquivo do jogador: esqueleto Mixamo + corpo + animações (gerado por tools/blender/build_player_glb.py). */
 export const PLAYER_MODEL_URL = "assets/models/jogador.glb";
@@ -36,7 +56,18 @@ export const PLAYER_MODEL_URL = "assets/models/jogador.glb";
  * Tempos em segundos dentro da animação original; `speed` ajusta a velocidade.
  * Os trechos foram escolhidos para o momento do contato coincidir com o toque na bola.
  */
-interface Clip { group: string; from?: number; to?: number; loop: boolean; speed: number }
+/** Altura do pé na chapa (Soccer Pass), medida no modelo. */
+const PASS_FOOT: Array<[number, number]> = [[0.5, 0.36], [0.55, 0.43], [0.6, 0.74], [0.65, 0.86]];
+
+interface Clip {
+  group: string; from?: number; to?: number; loop: boolean; speed: number;
+  /** Momento (s, na animação original) em que o corpo encontra a bola. Com ele, o golpe começa
+   *  `lead` segundos antes do toque, e o contato da animação cai junto com o da bola. */
+  contact?: number;
+  /** Altura da parte do corpo ao longo do golpe [tempo, altura]: o contato vai para o momento em
+   *  que ela está na altura da bola (pé subindo na chapa, peito descendo ao amortecer). */
+  heights?: Array<[number, number]>;
+}
 const CLIPS: Record<PlayerAnim, Clip> = {
   idle: { group: "Idle", loop: true, speed: 1 },
   run: { group: "Run", loop: true, speed: 1 },
@@ -44,21 +75,21 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // Pulo neutro (braços para cima, pernas soltas), do impulso até a aterrissagem.
   jump: { group: "Jump", from: 0.45, to: 1.4, loop: false, speed: 1 },
   // Cabeceio parado: cabeça vai na bola em ~0,55 s.
-  touch_cabeca: { group: "Header", from: 0.4, to: 1.05, loop: false, speed: 1.2 },
+  touch_cabeca: { group: "Header", from: 0.2, to: 1.05, loop: false, speed: 1.2, contact: 0.53 },
   // Peito: agacha e amortece (reforçado pela pose de "peito aberto" abaixo).
-  touch_peito: { group: "ChestTouch", from: 0.05, to: 0.85, loop: false, speed: 1.2 },
-  touch_coxa: { group: "ThighTouch", from: 0.1, to: 0.63, loop: false, speed: 1 },
+  touch_peito: { group: "ChestTouch", from: 0.05, to: 0.95, loop: false, speed: 1.2, contact: 0.55, heights: [[0.3, 1.23], [0.45, 1.15], [0.55, 1.1]] },
+  touch_coxa: { group: "ThighTouch", from: 0, to: 0.63, loop: false, speed: 1, contact: 0.25, heights: [[0.15, 0.86], [0.25, 1.01], [0.35, 1.06]] },
   // Pé: perna esticada para a frente (trecho final do chute, mais lento).
-  touch_pe: { group: "Pass", from: 0.42, to: 1.25, loop: false, speed: 1.3 },
+  touch_pe: { group: "Pass", from: 0.3, to: 1.25, loop: false, speed: 1.3, contact: 0.6, heights: PASS_FOOT },
   // Chapa (ataque no chão): o pé chega na bola ~0,1 s depois do início.
-  kick: { group: "Pass", from: 0.38, to: 1.2, loop: false, speed: 1.5 },
+  kick: { group: "Pass", from: 0.3, to: 1.2, loop: false, speed: 1.5, contact: 0.6, heights: PASS_FOOT },
   // Saque: passada, perna de trás vai atrás e chuta; contato em 0,8 s (0,3 s depois do início).
-  serve: { group: "Kick", from: 0.5, to: 1.35, loop: false, speed: 1 },
-  shark: { group: "SharkAttack", from: 0.15, to: 0.7, loop: false, speed: 1.1 },
+  serve: { group: "Kick", from: 0.5, to: 1.35, loop: false, speed: 1, contact: 0.8 },
+  shark: { group: "SharkAttack", from: 0.05, to: 0.7, loop: false, speed: 1.1, contact: 0.3 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
-const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.88, to: 1.5, loop: false, speed: 1.2 };
+const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false, speed: 1.2, contact: 0.95 };
 
 /**
  * Poses somadas por cima das animações, para os fundamentos ficarem claros mesmo de longe:
@@ -148,13 +179,17 @@ export class GltfPlayerView implements PlayerView {
     this.setColors(shirt, shorts);
 
     // Ossos usados nas poses somadas
-    const wanted = new Set(Object.values(POSES).flatMap((p) => p!.keys.map((k) => k[0])));
+    const wanted = new Set([...Object.values(POSES).flatMap((p) => p!.keys.map((k) => k[0])), ...CONTACT_BONES]);
     for (const n of model.getDescendants(false)) {
       const m = /mixamorig:(\w+)$/.exec(n.name);
       if (m && wanted.has(m[1]) && n instanceof TransformNode) this.bones.set(m[1], n);
     }
     // Depois que as animações posicionam os ossos, soma a pose do fundamento.
-    scene.onAfterAnimationsObservable.add(() => this.applyPose(scene.getEngine().getDeltaTime() / 1000));
+    scene.onAfterAnimationsObservable.add(() => {
+      const dt = Math.min(0.05, scene.getEngine().getDeltaTime() / 1000);
+      this.applyPose(dt);
+      this.applyLook(dt);
+    });
 
     for (const g of entries.animationGroups) {
       const base = g.name.replace(`${name}_`, "");
@@ -198,7 +233,8 @@ export class GltfPlayerView implements PlayerView {
     this.root.rotation.y = s.facing;
     this.blob.scaling.setAll(Math.max(0.5, 1 - s.y));
 
-    if (s.anim !== this.currentAnim) this.play(s.anim);
+    if (s.anim !== this.currentAnim || s.animTime < this.lastAnimTime) this.play(s.anim, s.animLead, s.animContactY);
+    this.lastAnimTime = s.animTime;
     // Corrida acompanha a velocidade real do boneco.
     if (this.current && (s.anim === "run" || s.anim === "run_back")) {
       const speed = Math.hypot(s.vx, s.vz);
@@ -207,7 +243,7 @@ export class GltfPlayerView implements PlayerView {
     if (this.ring.isVisible) this.ring.rotation.y += 0.03;
   }
 
-  private play(anim: PlayerAnim): void {
+  private play(anim: PlayerAnim, lead = 0, contactY = 0): void {
     const clip = anim === "touch_cabeca" && this.currentAnim === "jump" ? AIR_HEADER : CLIPS[anim];
     this.pose = POSES[anim] ?? null;
     this.poseTime = 0;
@@ -215,7 +251,10 @@ export class GltfPlayerView implements PlayerView {
     this.currentAnim = anim;
     if (!g) return;
     const fps = this.fps.get(clip.group) ?? 60;
-    const from = clip.from !== undefined ? clip.from * fps : g.from;
+    // Com o momento do contato conhecido, começa `lead` segundos antes dele (sem passar do preparo do trecho).
+    const contact = clip.heights && contactY > 0 ? contactForHeight(clip.heights, contactY, (clip.from ?? 0) + lead * clip.speed) : clip.contact;
+    const fromSec = contact !== undefined ? Math.max(clip.from ?? 0, contact - lead * clip.speed) : clip.from;
+    const from = fromSec !== undefined ? fromSec * fps : g.from;
     const to = clip.to !== undefined ? Math.min(g.to, clip.to * fps) : g.to;
     if (this.current && this.current !== g) this.current.stop();
     g.start(clip.loop, clip.speed, from, to);
@@ -241,6 +280,68 @@ export class GltfPlayerView implements PlayerView {
       Quaternion.RotationAxisToRef(axis === "x" ? AXIS_X : axis === "y" ? AXIS_Y : AXIS_Z, a, this.tmpQ);
       node.rotationQuaternion.multiplyInPlace(this.tmpQ);
     }
+  }
+
+  private lastAnimTime = 0;
+  private lookTarget: { x: number; y: number; z: number } | null = null;
+  private look = { yaw: 0, pitch: 0, w: 0 };
+
+  lookAt(target: { x: number; y: number; z: number } | null): void {
+    this.lookTarget = target;
+  }
+
+  /**
+   * A cabeça acompanha a bola: gira pescoço e cabeça (até ~65° para os lados e ~35° para cima),
+   * somado à animação. Nos golpes fortes o olhar fica mais "preso" ao movimento.
+   */
+  private applyLook(dt: number): void {
+    if (!this.current?.isPlaying) return;
+    const t = this.lookTarget;
+    const k = Math.min(1, dt * 9);
+    let yaw = 0, pitch = 0, w = 0;
+    if (t) {
+      const p = this.root.position, f = this.root.rotation.y;
+      const model = this.root.getChildren()[0] as TransformNode;
+      const headY = model.position.y + 1.62;
+      const rel = wrapAngle(Math.atan2(t.x - p.x, t.z - p.z) - f);
+      // Bola atrás das costas: não força o pescoço, volta para a frente.
+      w = Math.abs(rel) > 2.0 ? 0 : this.currentAnim && STRONG.has(this.currentAnim) ? 0.35 : 1;
+      yaw = Math.max(-1.15, Math.min(1.15, rel));
+      pitch = Math.max(-0.45, Math.min(0.6, Math.atan2(t.y - headY, Math.max(0.3, Math.hypot(t.x - p.x, t.z - p.z)))));
+    }
+    const L = this.look;
+    L.yaw += (yaw - L.yaw) * k; L.pitch += (pitch - L.pitch) * k; L.w += (w - L.w) * k;
+    // Eixos dos ossos do Mixamo: Y positivo vira para a esquerda do jogador; X negativo olha para cima.
+    for (const [bone, share] of [["Neck", 0.4], ["Head", 0.6]] as const) {
+      const node = this.bones.get(bone);
+      if (!node?.rotationQuaternion) continue;
+      Quaternion.RotationAxisToRef(AXIS_Y, -L.yaw * share * L.w, this.tmpQ);
+      node.rotationQuaternion.multiplyInPlace(this.tmpQ);
+      Quaternion.RotationAxisToRef(AXIS_X, -L.pitch * share * L.w, this.tmpQ);
+      node.rotationQuaternion.multiplyInPlace(this.tmpQ);
+    }
+  }
+
+  /** Onde a bola encosta em cada parte do corpo, na pose atual da animação. */
+  contactPoint(part: BodyPart): { x: number; y: number; z: number } {
+    const f = this.root.rotation.y;
+    const fx = Math.sin(f), fz = Math.cos(f);
+    const pos = (n: string) => this.bones.get(n)?.getAbsolutePosition();
+    const mid = (a?: Vector3, b?: Vector3) => (a && b ? a.add(b).scaleInPlace(0.5) : a ?? b);
+    const higher = (a?: Vector3, b?: Vector3) => (a && b ? (a.y >= b.y ? a : b) : a ?? b);
+    let c: Vector3 | undefined, ahead = 0.16;
+    if (part === "cabeca") { c = mid(pos("Head"), pos("HeadTop_End")); ahead = 0.18; }
+    else if (part === "peito") { c = pos("Spine2"); ahead = 0.24; }
+    else if (part === "coxa") {
+      const l = mid(pos("LeftUpLeg"), pos("LeftLeg")), r = mid(pos("RightUpLeg"), pos("RightLeg"));
+      c = higher(l, r); ahead = 0.14; if (c) c = c.add(new Vector3(0, 0.1, 0));
+    } else {
+      c = higher(mid(pos("LeftFoot"), pos("LeftToeBase")), mid(pos("RightFoot"), pos("RightToeBase"))); ahead = 0.1;
+      if (c) c = c.add(new Vector3(0, 0.08, 0));
+    }
+    const p = this.root.position;
+    if (!c) return { x: p.x + fx * 0.3, y: { pe: 0.45, coxa: 0.85, peito: 1.35, cabeca: 1.85 }[part], z: p.z + fz * 0.3 };
+    return { x: c.x + fx * ahead, y: c.y, z: c.z + fz * ahead };
   }
 
   /** Depuração: força uma pose (para ajustar os ângulos). */

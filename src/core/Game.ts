@@ -17,9 +17,9 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, gradeTiming, planServe, planTouch, serveDepth, SERVE_POWER_SAFE, shotTarget, type TimingGrade } from "../player/Skills";
+import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
-import { predictAtHeight, predictLanding } from "../ball/BallState";
+import { positionAt, predictAtHeight, predictLanding, type Vec3Like } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
 import { Arena } from "../court/Arena";
 import { Footprints } from "../render/Footprints";
@@ -311,7 +311,7 @@ export class Game {
       } else {
         p.x = side * 5.5; p.z = p.slot === 0 ? -2.2 : 2.2;
       }
-      faceTowards(p, 0, p.z);
+      faceTowards(p, 0, p.z, true);
     }
     const server = this.players.find((p) => p.team === team && p.slot === slot)!;
     if (team === 0 && this.control === "auto") this.controlledId = server.id;
@@ -345,11 +345,12 @@ export class Game {
       ai.update(dt, this.players, ai.team === 0 && !this.autoplay ? this.controlledId : null, ball, bv, this.rules, this.players, this.commands);
     }
 
-    for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt);
+    for (const p of this.players) updatePlayer(p, this.commands.get(p.id)!, dt, 1, this.ball.position);
 
     if (this.rules.phase !== "saque" && this.serveMeter !== null) { this.serveMeter = null; this.hud.servePower(null); }
     if (this.rules.phase === "saque") { this.handleServe(human); this.updateServeSwing(dt); }
-    else if (this.rules.phase === "jogo") this.handleContacts(human);
+    else if (this.rules.phase === "jogo") { this.updateTouchSwing(dt); this.handleContacts(human); }
+    else if (this.touchSwing) this.updateTouchSwing(dt);
 
     this.ballSounds(dt);
     this.rules.update(dt, this.ball.position, this.ball.velocity.y);
@@ -375,7 +376,7 @@ export class Game {
     const server = this.players.find((p) => p.team === team && p.slot === this.rules.server[team])!;
     const side = teamSide(team);
     server.x = this.rules.serverSpot(team).x;
-    faceTowards(server, 0, server.z * 0.5);
+    faceTowards(server, 0, server.z * 0.5, true);
     this.ball.hold({ x: server.x - side * 0.35, y: 0.11, z: server.z });
     const isHuman = server.id === this.controlledId && team === 0 && !this.autoplay;
     // Barra de força: 1º toque liga a barra (ela vai e volta), 2º toque trava a força e saca.
@@ -398,7 +399,7 @@ export class Game {
     this.hud.servePower(null);
     const aimZ = isHuman ? human.moveZ : this.ais[team].decisions.get(server.id)?.aimZ ?? 0;
     this.serveSwing = { t: SERVE_SWING_TIME, power, aimZ, isHuman };
-    setAnim(server, "serve");
+    setAnim(server, "serve", SERVE_SWING_TIME);
   }
 
   /** Chute do saque em andamento: espera o pé chegar na bola. */
@@ -424,17 +425,62 @@ export class Game {
     this.rules.onServe(server.id, from.x);
   }
 
+  /**
+   * Toque em andamento: o golpe já foi decidido e a animação começou no preparo. A bola segue
+   * a trajetória dela e é conduzida até a parte do corpo; sai só no contato.
+   */
+  private touchSwing: {
+    p: PlayerState; res: TouchResult; lead: number; t: number; from: Vec3Like; vel: Vec3Like;
+    /** Ponto previsto do contato (de onde a velocidade de saída foi calculada). */
+    planned: Vec3Like;
+    /** Onde o jogador precisa estar no contato (a parte do corpo fica na bola). */
+    stepTo: { x: number; z: number };
+    after: () => void;
+  } | null = null;
+
+  private updateTouchSwing(dt: number): void {
+    const sw = this.touchSwing;
+    if (!sw) return;
+    sw.t += dt;
+    const nat = positionAt(sw.from, sw.vel, Math.min(sw.t, sw.lead));
+    const cp = this.views[sw.p.id].contactPoint(sw.res.part);
+    // O corpo dá um passo curto até a posição do contato (até ~4 m/s): quem encontra a bola é o jogador.
+    if (sw.t < sw.lead) {
+      const ox = sw.stepTo.x - sw.p.x, oz = sw.stepTo.z - sw.p.z, d = Math.hypot(ox, oz);
+      const left = Math.max(dt, sw.lead - sw.t + dt);
+      const step = Math.min(d, Math.max(d * dt / left, 0), 4 * dt);
+      if (d > 1e-4) { sw.p.x += (ox / d) * step; sw.p.z += (oz / d) * step; }
+    }
+    // O "ímã" até a parte do corpo é limitado (35 cm): o resto da diferença é o passo do jogador.
+    const mx = cp.x - nat.x, my = cp.y - nat.y, mz = cp.z - nat.z, md = Math.hypot(mx, my, mz);
+    if (md > 0.35) { const k = 0.35 / md; cp.x = nat.x + mx * k; cp.y = nat.y + my * k; cp.z = nat.z + mz * k; }
+    const u = Math.min(1, sw.t / Math.max(0.01, sw.lead)), w = u * u * (3 - 2 * u);
+    const pos = { x: nat.x + (cp.x - nat.x) * w, y: Math.max(0.12, nat.y + (cp.y - nat.y) * w), z: nat.z + (cp.z - nat.z) * w };
+    if (sw.t < sw.lead && this.rules.phase === "jogo") { this.ball.hold(pos); return; }
+    this.touchSwing = null;
+    if (sw.p.locked && !(this.rules.phase === "saque")) sw.p.locked = false;
+    this.ball.launch(pos, relaunchFrom(sw.planned, sw.res.velocity, pos), sw.res.spin);
+    sw.after();
+  }
+
   private handleContacts(human: PlayerCommand): void {
-    const ball = this.ball.position;
+    if (this.touchSwing) return;
+    const now = this.ball.position, bv0 = this.ball.velocity;
+    const bv = { x: bv0.x, y: bv0.y, z: bv0.z };
+    // Decide pelo ponto onde a bola vai estar no contato (o golpe começa antes dela chegar).
+    const ball = contactPreview(now, bv);
+    const leadNow = touchLead(now, bv);
+    // Compara com o corpo no mesmo instante (no ar, o jogador sobe/cai durante o preparo).
+    const at = (p: PlayerState) => ({ ...p, y: bodyYAt(p, leadNow) });
     // Mede há quanto tempo a bola está ao alcance de cada jogador sem ação (para o "atrasado").
     for (const p of this.players) {
-      const inReach = ballInReach(p, ball) !== null;
+      const inReach = ballInReach(at(p), ball) !== null;
       if (!inReach) p.reachTime = 0;
       else if (!p.pendingAction) p.reachTime += this.engine.getDeltaTime() / 1000;
     }
     for (const p of this.players) {
       if (!p.pendingAction || p.cooldown > 0) continue;
-      const rel = ballInReach(p, ball);
+      const rel = ballInReach(at(p), ball);
       if (rel === null) continue;
 
       const action = p.pendingAction;
@@ -465,17 +511,32 @@ export class Game {
         errorScale: isHuman ? 0.85 : this.ais[p.team].errorScale,
         rng: this.rng,
       });
-      this.ball.launch(ball, res.velocity, res.spin);
-      this.sound?.contact(res.part, Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
-      setAnim(p, res.anim);
-      faceTowards(p, ball.x, ball.z);
-      if (legal) {
+      // O golpe começa agora (preparo) e a bola sai no contato, conduzida até a parte do corpo.
+      const lead = leadNow;
+      setAnim(p, res.anim, lead, rel);
+      if (res.anim === "shark") this.sound?.swoosh();
+      const after = () => {
+        this.sound?.contact(res.part, Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z));
+        if (!legal) return;
         const big = res.fundamental === "ataque" || res.fundamental === "pingo";
         this.hud.shot(res.name, p.team, big);
-        if (res.anim === "shark") { this.sound?.swoosh(); this.sound?.ooh(); }
+        if (res.anim === "shark") this.sound?.ooh();
         else if (res.fundamental === "ataque" && Math.hypot(res.velocity.x, res.velocity.z) > 13) this.sound?.ooh();
         if (isHuman) this.hud.grade(timing.grade);
-      }
+      };
+      // Distância da bola ao corpo no contato de cada golpe (o pé da chapa encontra a bola ~0,9 m à frente).
+      const reachAhead = { touch_pe: 0.9, kick: 0.9, shark: 0.95, touch_coxa: 0.33, touch_peito: 0.27, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
+      let dx = ball.x - p.x, dz = ball.z - p.z;
+      const dl = Math.hypot(dx, dz);
+      if (dl < 1e-3) { dx = Math.sin(p.facing); dz = Math.cos(p.facing); } else { dx /= dl; dz /= dl; }
+      const stepTo = { x: ball.x - dx * reachAhead, z: ball.z - dz * reachAhead };
+      faceTowards(p, ball.x, ball.z, true);
+      // Durante o preparo o corpo para de correr (no chão) e só dá o passo do golpe.
+      if (p.onGround) { p.vx = 0; p.vz = 0; }
+      p.locked = true;
+      this.touchSwing = { p, res, lead, t: 0, from: { x: now.x, y: now.y, z: now.z }, vel: bv, planned: { x: ball.x, y: ball.y, z: ball.z }, stepTo, after };
+      if (lead <= 0) this.updateTouchSwing(0);
+      else this.ball.hold(now);
       break; // um toque por quadro
     }
   }
@@ -552,8 +613,10 @@ export class Game {
     this.arena.update(dt);
     for (const p of this.players) this.footprints.track(p.id, p.x, p.z, p.facing, p.onGround, Math.hypot(p.vx, p.vz));
     this.footprints.flush();
+    const b = this.ball.position;
     this.players.forEach((p, i) => {
       this.views[i].sync(p, dt);
+      this.views[i].lookAt(p.anim === "celebrate" ? null : b);
       this.views[i].setHighlighted(this.running && p.id === this.controlledId);
     });
     this.ball.updateVisuals();

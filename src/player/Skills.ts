@@ -1,6 +1,6 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
-import { BODY_PARTS, PHYSICS, PLAYER } from "../config/gameplay";
-import type { Vec3Like } from "../ball/BallState";
+import { BALL, BODY_PARTS, PHYSICS, PLAYER, TOUCH_LEAD } from "../config/gameplay";
+import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
 import type { BodyPart, PlayerAction, PlayerAnim, PlayerState } from "./PlayerState";
 
 /**
@@ -39,6 +39,44 @@ export interface TouchResult {
   name: string;
   /** Alvo pretendido (antes do erro), usado por replays e pela IA. */
   target: Vec3Like;
+}
+
+/**
+ * Preparo do golpe (s): mais curto quando a bola chega rápida, e nunca além do momento em que
+ * ela desceria abaixo de ~30 cm (bola quase na areia: o toque é imediato).
+ */
+export function touchLead(ball: Vec3Like, ballVel: Vec3Like): number {
+  const speed = Math.hypot(ballVel.x, ballVel.y, ballVel.z);
+  let lead = TOUCH_LEAD * Math.max(0.45, Math.min(1, 8 / Math.max(1, speed)));
+  const low = 0.3;
+  if (ball.y <= low) return 0;
+  const hit = predictAtHeight(ball, ballVel, low);
+  if (hit) lead = Math.min(lead, hit.t);
+  return lead;
+}
+
+/** Onde a bola vai estar no momento do contato (fim do preparo do golpe). */
+export function contactPreview(ball: Vec3Like, ballVel: Vec3Like): Vec3Like {
+  return positionAt(ball, ballVel, touchLead(ball, ballVel));
+}
+
+/** Altura dos pés do jogador daqui a t segundos (no ar ele continua subindo/caindo). */
+export function bodyYAt(p: PlayerState, t: number): number {
+  if (p.onGround) return p.y;
+  return Math.max(0, p.y + p.vy * t - 0.5 * PHYSICS.gravity * t * t);
+}
+
+/**
+ * A bola sai do ponto real do contato (a parte do corpo), um pouco diferente do previsto:
+ * ajusta a velocidade para manter o mesmo ponto de queda e o mesmo tempo de voo.
+ */
+export function relaunchFrom(planned: Vec3Like, v: Vec3Like, actual: Vec3Like): Vec3Like {
+  const land = predictAtHeight(planned, v, BALL.radius);
+  if (!land || land.t < 0.2) return v;
+  const target = { x: land.x, y: BALL.radius, z: land.z };
+  const v2 = solveByTime(actual, target, land.t);
+  // Só ataques (que cruzam a rede) precisam da checagem de altura sobre a rede.
+  return Math.sign(actual.x) !== Math.sign(target.x) ? ensureNetClearance(actual, v2, target) : v2;
 }
 
 /** A bola está ao alcance do jogador? Retorna a altura relativa aos pés, ou null. */
@@ -116,7 +154,8 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
       const airborne = !p.onGround;
       // No futevôlei o ataque é quase sempre de pé (chapa no chão, shark no ar);
       // o cabeceio só quando a bola está alta demais para a perna.
-      part = rel >= (airborne ? 2.2 : 1.95) ? "cabeca" : "pe";
+      // (a chapa no chão alcança até ~1,3 m; acima disso, cabeceio)
+      part = rel >= (airborne ? 2.2 : 1.3) ? "cabeca" : "pe";
       const shot = part === "cabeca" ? "Cabeceio" : airborne ? "Shark attack" : "Chapa";
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err, noise);

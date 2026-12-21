@@ -4,6 +4,7 @@ import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
 import type { MatchRules } from "../match/MatchRules";
 import type { PlayerCommand } from "../player/PlayerCommand";
 import type { PlayerState } from "../player/PlayerState";
+import { bodyYAt, contactPreview, touchLead } from "../player/Skills";
 
 /**
  * IA simples de uma dupla. Produz PlayerCommand para cada jogador que ela controla
@@ -111,14 +112,18 @@ export class TeamAI {
         // Fica um pouco "atrás" da bola, de frente para a rede
         const touches = rules.touchesBefore(this.team);
         const willAttack = touches >= 2;
-        const standX = pred.x + side * 0.25;
+        // Na chapa o pé encontra a bola ~0,9 m à frente do corpo: fica mais afastado.
+        const standX = pred.x + side * (!willAttack && this.touchHeight < 0.8 ? 0.8 : 0.25);
         if (willAttack) this.planAttackJump(p, cmd, ball, ballVel);
         this.moveTo(p, cmd, standX, pred.z, 0.15);
 
-        const rel = ball.y - p.y;
-        const dist = Math.hypot(ball.x - p.x, ball.z - p.z);
+        // Decide pelo ponto onde a bola vai estar no contato (o golpe começa antes dela chegar).
+        const at = contactPreview(ball, ballVel);
+        const rel = at.y - bodyYAt(p, touchLead(ball, ballVel));
+        const dist = Math.hypot(at.x - p.x, at.z - p.z);
         // Toca quando a bola desce até uma boa altura dentro do alcance
-        const maxRel = willAttack ? 2.05 : this.touchHeight + 0.12;
+        // Ataque de pé: chapa no chão (pé até ~0,9 m) ou shark no ar (pé ~1 m acima do corpo no salto).
+        const maxRel = willAttack ? (p.onGround ? 1.15 : 1.5) : this.touchHeight + 0.12;
         const good = dist < PLAYER.reach * 0.95 && ballVel.y < 1.5 && rel < maxRel && rel > 0.15;
         if (good && p.cooldown <= 0) {
           if (this.willMiss) continue; // erro ocasional: deixa a bola passar
@@ -167,8 +172,9 @@ export class TeamAI {
    */
   private pickTouchHeight(touchesBefore: number): number {
     const r = this.rng();
-    if (touchesBefore === 0) return r < 0.55 ? 1.55 : r < 0.75 ? 0.85 : r < 0.9 ? 0.45 : 1.85;
-    return r < 0.4 ? 1.9 : r < 0.85 ? 1.5 : 0.5;
+    // Alturas em que cada parte do corpo encontra a bola nas animações (peito, coxa, pé, cabeça).
+    if (touchesBefore === 0) return r < 0.55 ? 1.3 : r < 0.75 ? 0.98 : r < 0.9 ? 0.68 : 1.72;
+    return r < 0.4 ? 1.75 : r < 0.85 ? 1.3 : 0.68;
   }
 
   /** Mira longe do defensor mais próximo. */
