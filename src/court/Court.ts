@@ -41,7 +41,7 @@ export class Court {
     // Mar ao fundo (só visual)
     const sea = MeshBuilder.CreateGround("sea", { width: 400, height: 200 }, scene);
     sea.position.set(0, -0.05, 130);
-    sea.material = createPbr(scene, "seaMat", { color: new Color3(0.1, 0.45, 0.62), roughness: 0.25 });
+    sea.material = createPbr(scene, "seaMat", { color: lighting.seaColor, roughness: 0.25 });
     sea.parent = this.root;
 
     this.createLines(scene);

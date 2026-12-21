@@ -4,10 +4,12 @@ Toda imagem, modelo, som ou HDRI que entrar no jogo precisa estar listado aqui, 
 
 ## Assets em uso
 
-Nesta primeira etapa o jogo não usa nenhum arquivo de terceiros. Tudo é gerado por código ou foi criado para este projeto.
-
 | Asset | Onde está | Origem | Licença |
 |---|---|---|---|
+| Animações dos jogadores (Idle, Running, Running Backward, Soccer Header, Header, Header Soccerball, Kneeing Soccerball, Receive, Flying Bicycle Kick, Victory) | Dentro de `public/assets/models/jogador.glb` | [Mixamo](https://www.mixamo.com/) (Adobe), baixadas pelo dono do projeto | Termos do Mixamo: uso livre em jogos; os arquivos FBX originais **não** ficam no repositório |
+| Manequim articulado (corpo dos jogadores) | Dentro de `jogador.glb` | Gerado por `tools/blender/build_player_glb.py` | Do projeto |
+| Arena (arquibancada, torcida, placas, guarda-sóis, coqueiros, cadeira do árbitro) | Gerada em `src/court/Arena.ts` | Código | Do projeto |
+| Placas "Pé Na Areia" | Desenhadas em `src/court/Arena.ts` | Código | Do projeto |
 | Ícones do app (PWA) | `public/icons/` | Criados para este projeto (`icon.svg` → PNG) | Do projeto |
 | Textura da areia | Gerada em `src/render/Materials.ts` | Código (ruído procedural) | Do projeto |
 | Textura da rede | Gerada em `src/render/Materials.ts` | Código | Do projeto |

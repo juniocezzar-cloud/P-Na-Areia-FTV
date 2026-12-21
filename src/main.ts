@@ -1,5 +1,6 @@
 import { registerSW } from "virtual:pwa-register";
 import { Game } from "./core/Game";
+import type { TimeOfDay } from "./render/Lighting";
 import { detectQuality, loadQualityChoice, resolveQuality, saveQualityChoice } from "./core/Quality";
 import { isTouchDevice } from "./input/TouchInput";
 import { StartScreen, type StartOptions } from "./ui/StartScreen";
@@ -18,7 +19,8 @@ async function boot(): Promise<void> {
   const qualityChoice = loadQualityChoice();
   const quality = resolveQuality(qualityChoice);
 
-  const game = new Game(canvas, ui, quality);
+  const time: TimeOfDay = localStorage.getItem("pna.time") === "dia" ? "dia" : "por_do_sol";
+  const game = new Game(canvas, ui, quality, time);
   try {
     await game.init();
   } catch (err) {
@@ -33,13 +35,15 @@ async function boot(): Promise<void> {
     target: saved.target ?? 18,
     difficulty: saved.difficulty ?? "normal",
     quality: qualityChoice,
+    time,
   };
 
   const start = (o: StartOptions) => {
     localStorage.setItem("pna.options", JSON.stringify({ target: o.target, difficulty: o.difficulty }));
-    if (o.quality !== qualityChoice) {
-      // Trocar a qualidade recria o motor gráfico: mais simples recarregar a página.
+    if (o.quality !== qualityChoice || o.time !== time) {
+      // Trocar a qualidade ou o horário recria a cena: mais simples recarregar a página.
       saveQualityChoice(o.quality);
+      localStorage.setItem("pna.time", o.time);
       sessionStorage.setItem("pna.autostart", "1");
       location.reload();
       return;

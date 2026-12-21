@@ -20,7 +20,9 @@ import type { PlayerView } from "../player/PlayerView";
 import { ballInReach, gradeTiming, planServe, planTouch, shotTarget, type TimingGrade } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { predictAtHeight, predictLanding } from "../ball/BallState";
-import { Lighting } from "../render/Lighting";
+import { Lighting, type TimeOfDay } from "../render/Lighting";
+import { Arena } from "../court/Arena";
+import { Footprints } from "../render/Footprints";
 import type { InputSource } from "../input/InputState";
 import { Hud } from "../ui/Hud";
 import { canFullscreen } from "../ui/MobileFixes";
@@ -57,6 +59,8 @@ export class Game {
   private controlledId = 0;
   private manualSwitchLock = false;
   private landing!: LandingMarker;
+  private arena!: Arena;
+  private footprints!: Footprints;
   private aimAttack!: AimMarker;
   private aimPingo!: AimMarker;
   private userPaused = false;
@@ -71,7 +75,7 @@ export class Game {
   /** Modo de demonstração/teste: a IA também joga pela sua dupla (?autoplay na URL). */
   autoplay = new URLSearchParams(location.search).has("autoplay");
 
-  constructor(private canvas: HTMLCanvasElement, private uiRoot: HTMLElement, readonly quality: QualityProfile) {}
+  constructor(private canvas: HTMLCanvasElement, private uiRoot: HTMLElement, readonly quality: QualityProfile, readonly timeOfDay: TimeOfDay = "por_do_sol") {}
 
   async init(): Promise<void> {
     const q = this.quality;
@@ -89,12 +93,15 @@ export class Game {
     this.scene.autoClearDepthAndStencil = true;
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = 0.004;
-    this.scene.fogColor = new Color3(0.82, 0.9, 0.97);
+
 
     await enableHavok(this.scene);
 
-    this.lighting = new Lighting(this.scene, q);
+    this.lighting = new Lighting(this.scene, q, this.timeOfDay);
+    this.scene.fogColor = this.lighting.fogColor;
     new Court(this.scene, q, this.lighting);
+    this.arena = new Arena(this.scene, q, this.lighting);
+    this.footprints = new Footprints(this.scene, q.level === "alta" ? 600 : q.level === "media" ? 400 : 200);
     this.ball = new Ball(this.scene, this.lighting);
     this.cameraRig = new CameraRig(this.scene);
     this.landing = new LandingMarker(this.scene);
@@ -153,6 +160,7 @@ export class Game {
     this.manualSwitchLock = false;
     this.userPaused = false;
     this.rules.start(opts.target, 0);
+    this.footprints.clear();
     this.cameraRig.snap();
     this.setPlaying(true);
   }
@@ -181,6 +189,9 @@ export class Game {
     const ev = this.rules.events;
     ev.on("serveReady", () => this.placeForServe());
     ev.on("point", ({ winner, reason }) => {
+      const b = this.ball.position;
+      if (b.y < 0.3) this.footprints.ballMark(b.x, b.z);
+      this.arena.cheer();
       const who = winner === 0 ? "Ponto seu!" : "Ponto da CPU";
       this.hud.toast(`${FAULT_TEXT[reason]}<br><small>${who}</small>`, 2);
       for (const p of this.players) if (p.team === winner) setAnim(p, "celebrate");
@@ -385,6 +396,9 @@ export class Game {
   }
 
   private syncViews(dt: number): void {
+    this.arena.update(dt);
+    for (const p of this.players) this.footprints.track(p.id, p.x, p.z, p.facing, p.onGround, Math.hypot(p.vx, p.vz));
+    this.footprints.flush();
     this.players.forEach((p, i) => {
       this.views[i].sync(p, dt);
       this.views[i].setHighlighted(this.running && p.id === this.controlledId);

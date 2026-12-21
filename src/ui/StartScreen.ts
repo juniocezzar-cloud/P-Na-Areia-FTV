@@ -1,10 +1,12 @@
 import type { Difficulty } from "../config/gameplay";
 import type { QualityChoice } from "../core/Quality";
+import type { TimeOfDay } from "../render/Lighting";
 
 export interface StartOptions {
   target: 12 | 18;
   difficulty: Difficulty;
   quality: QualityChoice;
+  time: TimeOfDay;
 }
 
 /** Tela inicial: escolha de pontos, dificuldade e qualidade gráfica. */
@@ -25,6 +27,9 @@ export class StartScreen {
         <button class="chip" data-k="difficulty" data-v="facil">Fácil</button>
         <button class="chip" data-k="difficulty" data-v="normal">Normal</button>
         <button class="chip" data-k="difficulty" data-v="dificil">Difícil</button></div>
+      <div class="row"><span class="label">Horário</span>
+        <button class="chip" data-k="time" data-v="por_do_sol">Pôr do sol</button>
+        <button class="chip" data-k="time" data-v="dia">Dia</button></div>
       <div class="row"><span class="label">Gráficos</span>
         <button class="chip" data-k="quality" data-v="auto">Auto (${detectedLabel})</button>
         <button class="chip" data-k="quality" data-v="baixa">Baixa</button>

@@ -142,12 +142,35 @@ Três separações deixam o multiplayer e o visual realista mais fáceis:
 - **Materiais PBR:** todos são criados em `src/render/Materials.ts`. Trocar cor por textura realista é feito lá.
 - O FPS aparece no canto superior esquerdo durante a partida.
 
-### Trocar pelos modelos realistas (próxima etapa)
+### Jogadores (Mixamo) e como atualizar
 
-1. Baixe o personagem e as animações no Mixamo (idle, corrida, pulo, cabeceio, chute, domínio de peito/coxa…).
-2. No Blender, junte tudo em um único `.glb` e dê às animações os nomes da tabela `ANIM_NAMES` em `src/player/GltfPlayerView.ts`.
-3. Salve em `public/assets/models/` e registre no `ASSETS.md`.
-4. Em `src/core/Game.ts`, troque `new CapsulePlayerView(...)` por `await GltfPlayerView.load(...)`.
+Os jogadores vêm de `public/assets/models/jogador.glb`: o esqueleto e as animações do Mixamo, com um manequim articulado como corpo (até chegar o personagem definitivo). O arquivo é gerado pelo script `tools/blender/build_player_glb.py`, que:
+
+- junta os FBX do Mixamo num único GLB, uma animação por arquivo;
+- remove o deslocamento embutido (ex.: a corrida anda 3,8 m sozinha), porque quem move o boneco é o jogo;
+- monta o manequim preso aos ossos.
+
+Para gerar de novo (por exemplo, com novas animações ou o personagem definitivo):
+
+```bash
+python3 -m venv .venv-blender
+```
+
+```bash
+.venv-blender/bin/pip install bpy
+```
+
+```bash
+.venv-blender/bin/python tools/blender/build_player_glb.py -- PASTA_DOS_FBX public/assets/models/jogador.glb /tmp/meta.json
+```
+
+Os trechos de cada animação usados em cada situação (e o momento do contato com a bola) ficam na tabela `CLIPS` em `src/player/GltfPlayerView.ts`. Se o arquivo não carregar, o jogo volta para os bonecos simples (`CapsulePlayerView`).
+
+**Faltam do Mixamo:** o personagem com pele ("With Skin"), um pulo simples e um chute (chapa/saque). Hoje o chute usa a animação de coxa.
+
+### Arena
+
+`src/court/Arena.ts` monta a arena Pé Na Areia com formas simples e mescladas, para ficar leve: arquibancada com torcida animada (que comemora os pontos), placas de publicidade (textos em `BANNERS`, troque pelos seus patrocinadores), guarda-sóis, coqueiros e cadeira do árbitro. Também há pegadas na areia e a marca da bola onde ela cai (`src/render/Footprints.ts`). Na tela inicial dá para escolher o horário: **pôr do sol** (padrão) ou **dia**.
 
 ## Publicação
 
