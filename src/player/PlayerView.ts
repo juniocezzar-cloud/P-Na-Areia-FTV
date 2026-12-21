@@ -1,4 +1,5 @@
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Color3 } from "@babylonjs/core/Maths/math.color";
 import type { PlayerState } from "./PlayerState";
 
 /**
@@ -11,5 +12,7 @@ export interface PlayerView {
   /** Chamado a cada quadro com o estado atual do jogador. */
   sync(state: PlayerState, dt: number): void;
   setHighlighted(on: boolean): void;
+  /** Cores do uniforme (camisa e short). */
+  setColors(shirt: Color3, shorts: Color3): void;
   dispose(): void;
 }

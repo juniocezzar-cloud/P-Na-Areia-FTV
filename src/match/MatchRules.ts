@@ -13,7 +13,7 @@ import { Emitter } from "../core/Events";
  *  - quem ganha o ponto saca; ao recuperar o saque, a dupla alterna o sacador;
  *  - bola na areia dentro da quadra = ponto de quem atacou; fora = ponto do outro lado;
  *  - bola que passa por baixo da rede ou por fora das antenas = falta;
- *  - partida de 12 ou 18 pontos, com 2 de vantagem.
+ *  - set de 12 ou 18 pontos, com 2 de vantagem; partida de 1 set ou melhor de 3.
  */
 export type MatchPhase = "aguardando" | "saque" | "jogo" | "ponto" | "fim";
 
@@ -34,6 +34,8 @@ export interface MatchSnapshot {
   phase: MatchPhase;
   score: [number, number];
   target: number;
+  sets: [number, number];
+  setsToWin: number;
   servingTeam: TeamId;
   server: [0 | 1, 0 | 1];
   touches: number;
@@ -47,6 +49,7 @@ export interface MatchEvents extends Record<string, unknown> {
   served: { team: TeamId };
   touch: { playerId: number; team: TeamId; count: number };
   point: { winner: TeamId; reason: FaultReason; score: [number, number] };
+  setOver: { winner: TeamId; sets: [number, number]; score: [number, number] };
   gameOver: { winner: TeamId; score: [number, number] };
 }
 
@@ -55,6 +58,10 @@ export class MatchRules {
   phase: MatchPhase = "aguardando";
   score: [number, number] = [0, 0];
   target = 18;
+  /** Sets ganhos por dupla e quantos são precisos para vencer (1 = set único, 2 = melhor de 3). */
+  sets: [number, number] = [0, 0];
+  setsToWin = 1;
+  private setEnded = false;
   servingTeam: TeamId = 0;
   server: [0 | 1, 0 | 1] = [0, 0];
   touches = 0;
@@ -64,8 +71,11 @@ export class MatchRules {
   private timer = 0;
   private lastBallX = 0;
 
-  start(target: number, firstServer: TeamId = 0): void {
+  start(target: number, firstServer: TeamId = 0, bestOf: 1 | 3 = 1): void {
     this.target = target;
+    this.setsToWin = bestOf === 3 ? 2 : 1;
+    this.sets = [0, 0];
+    this.setEnded = false;
     this.score = [0, 0];
     this.servingTeam = firstServer;
     this.server = [0, 0];
@@ -131,7 +141,10 @@ export class MatchRules {
       this.timer -= dt;
       if (this.timer <= 0) {
         if (this.winner !== null) { this.phase = "fim"; this.events.emit("gameOver", { winner: this.winner, score: [...this.score] }); }
-        else this.prepareServe();
+        else {
+          if (this.setEnded) { this.setEnded = false; this.score = [0, 0]; }
+          this.prepareServe();
+        }
       }
       return;
     }
@@ -171,10 +184,19 @@ export class MatchRules {
     }
     const [a, b] = this.score;
     const lead = Math.abs(a - b);
-    if (Math.max(a, b) >= this.target && lead >= 2) this.winner = a > b ? 0 : 1;
     this.phase = "ponto";
     this.timer = 2.2;
     this.events.emit("point", { winner, reason, score: [...this.score] });
+    if (Math.max(a, b) >= this.target && lead >= 2) {
+      const setWinner: TeamId = a > b ? 0 : 1;
+      this.sets[setWinner]++;
+      if (this.sets[setWinner] >= this.setsToWin) this.winner = setWinner;
+      else {
+        this.setEnded = true;
+        this.timer = 3.2;
+        this.events.emit("setOver", { winner: setWinner, sets: [...this.sets], score: [...this.score] });
+      }
+    }
   }
 
   /** Lado de saque: posição do sacador atrás da linha de fundo. */
@@ -186,7 +208,8 @@ export class MatchRules {
 
   snapshot(): MatchSnapshot {
     return {
-      phase: this.phase, score: [...this.score], target: this.target, servingTeam: this.servingTeam,
+      phase: this.phase, score: [...this.score], target: this.target,
+      sets: [...this.sets], setsToWin: this.setsToWin, servingTeam: this.servingTeam,
       server: [...this.server], touches: this.touches, touchTeam: this.touchTeam,
       lastToucher: this.lastToucher, winner: this.winner,
     };

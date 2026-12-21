@@ -8,7 +8,25 @@ Jogo de **futevôlei 3D** que roda direto no navegador do celular (iPhone e Andr
 
 ## Como jogar
 
-Partida 2x2: você controla a sua dupla (laranja) contra a dupla da CPU (azul). O controle troca sozinho para o jogador da sua dupla mais perto de onde a bola vai cair. O botão **TROCAR** troca na hora.
+### Menu
+
+O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
+
+- **Partida rápida:** sua dupla contra a CPU, com as opções escolhidas.
+- **Assistir:** CPU × CPU, com placar e câmeras.
+- **Treino** e **Copa:** em breve.
+- **⚙️ Opções** (salvas no aparelho):
+  - pontos por set (12 ou 18) e sets por partida (1 ou melhor de 3);
+  - dificuldade dos adversários;
+  - uniforme de cada dupla (9 cores);
+  - quem você controla: troca automática, lado esquerdo ou lado direito;
+  - ajuda de posicionamento (alvo de onde a bola vai cair);
+  - no celular: analógico flutuante ou fixo, e o tamanho dos botões;
+  - horário (pôr do sol ou dia) e gráficos (automático, leve, médio, alto). Esses dois recarregam o jogo.
+
+### Partida
+
+Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automática, o controle passa para o jogador da sua dupla mais perto de onde a bola vai cair, e o botão **TROCAR** troca na hora. Escolhendo um lado fixo, você fica sempre com o mesmo jogador e o parceiro (CPU) cuida do outro lado.
 
 | Ação | Celular | Computador |
 |---|---|---|
@@ -45,7 +63,7 @@ Partida 2x2: você controla a sua dupla (laranja) contra a dupla da CPU (azul). 
 - Pontos corridos: toda jogada vale ponto. Quem ganha o ponto saca; ao recuperar o saque, a dupla alterna o sacador.
 - Até 3 toques por dupla. O mesmo jogador não pode tocar duas vezes seguidas.
 - Faltas: bola fora, 4 toques, dois toques seguidos, bola por baixo da rede ou por fora das antenas.
-- Partida de **12 ou 18 pontos** (escolha na tela inicial), com 2 pontos de vantagem.
+- Sets de **12 ou 18 pontos**, com 2 pontos de vantagem; partida de **1 set ou melhor de 3** (escolha nas Opções).
 
 ## Como rodar no computador
 
@@ -96,7 +114,7 @@ Nesse modo o PWA (instalar na tela inicial) não funciona, porque ele exige HTTP
 │  ├─ ai/                         IA de uma dupla (usada pela CPU e pelo seu parceiro)
 │  ├─ match/                      Regras da partida (toques, saque, pontos, faltas)
 │  ├─ camera/                     Câmera em terceira pessoa e panorâmica
-│  ├─ ui/                         Tela inicial, placar, avisos e estilos
+│  ├─ ui/                         Menu, opções, placar, avisos e estilos
 │  └─ net/                        Tipos para o multiplayer futuro (ainda sem implementação)
 ├─ ASSETS.md                      Origem e licença de cada asset
 └─ vite.config.ts                 Build e configuração do PWA
@@ -128,7 +146,7 @@ Três separações deixam o multiplayer e o visual realista mais fáceis:
 
 ### Visual e desempenho
 
-- **Qualidade baixa / média / alta**, com detecção automática do aparelho (núcleos, memória, GPU). Dá para trocar na tela inicial.
+- **Qualidade baixa / média / alta**, com detecção automática do aparelho (núcleos, memória, GPU). Dá para trocar nas Opções.
 
   | | Baixa | Média | Alta |
   |---|---|---|---|
@@ -171,7 +189,7 @@ Os trechos de cada animação usados em cada situação (e o momento do contato 
 
 ### Arena
 
-`src/court/Arena.ts` monta a arena Pé Na Areia com formas simples e mescladas, para ficar leve: arquibancada com torcida animada (que comemora os pontos), placas de publicidade (textos em `BANNERS`, troque pelos seus patrocinadores), guarda-sóis, coqueiros e cadeira do árbitro. Também há pegadas na areia e a marca da bola onde ela cai (`src/render/Footprints.ts`). Na tela inicial dá para escolher o horário: **pôr do sol** (padrão) ou **dia**.
+`src/court/Arena.ts` monta a arena Pé Na Areia com formas simples e mescladas, para ficar leve: arquibancada com torcida animada (que comemora os pontos), placas de publicidade (textos em `BANNERS`, troque pelos seus patrocinadores), guarda-sóis, coqueiros e cadeira do árbitro. Também há pegadas na areia e a marca da bola onde ela cai (`src/render/Footprints.ts`). Nas Opções dá para escolher o horário: **pôr do sol** (padrão) ou **dia**.
 
 ## Publicação
 
@@ -190,7 +208,7 @@ Não precisa criar conta em outro serviço: o GitHub Pages é gratuito para repo
 ### Abrir e instalar no celular
 
 - **iPhone (Safari):** abra o link → botão **Compartilhar** → **Adicionar à Tela de Início**. Abrindo pelo ícone, o jogo fica em tela cheia. No Safari comum, a barra do navegador continua aparecendo, porque o iPhone não permite tela cheia em sites.
-- **Android (Chrome):** abra o link → menu **⋮** → **Instalar app** (ou **Adicionar à tela inicial**). Ao tocar em JOGAR, o jogo entra em tela cheia e trava na horizontal. Se sair da tela cheia (gesto de voltar), use o botão **⛶ Tela cheia** no topo.
+- **Android (Chrome):** abra o link → menu **⋮** → **Instalar app** (ou **Adicionar à tela inicial**). Ao tocar em Partida rápida, o jogo entra em tela cheia e trava na horizontal. Se sair da tela cheia (gesto de voltar), use o botão **⛶ Tela cheia** no topo.
 - O jogo bloqueia o zoom da página (pinça e duplo toque), que no iPhone acontecia ao usar o joystick e um botão ao mesmo tempo.
 - Jogue com o celular **deitado**. Em pé, aparece um aviso para girar.
 

@@ -65,9 +65,11 @@ export class GameOverScreen {
     this.el.querySelector("[data-again]")!.addEventListener("click", onAgain);
     this.el.querySelector("[data-menu]")!.addEventListener("click", onMenu);
   }
-  show(won: boolean, score: [number, number]): void {
-    this.el.querySelector("[data-title]")!.innerHTML = won ? "Vitória! 🏆" : "Derrota";
-    this.el.querySelector("[data-score]")!.textContent = `Você ${score[0]} × ${score[1]} CPU`;
+  /** `names` só no modo assistir (as duas duplas são da CPU). */
+  show(won: boolean, score: [number, number], names: [string, string] | null = null): void {
+    this.el.querySelector("[data-title]")!.innerHTML = names ? `Vitória: ${score[0] > score[1] ? names[0] : names[1]}` : won ? "Vitória! 🏆" : "Derrota";
+    const [a, b] = names ?? ["Você", "CPU"];
+    this.el.querySelector("[data-score]")!.textContent = `${a} ${score[0]} × ${score[1]} ${b}`;
     this.el.classList.remove("hidden");
   }
   hide(): void {

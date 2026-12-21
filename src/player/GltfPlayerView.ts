@@ -54,6 +54,14 @@ export class GltfPlayerView implements PlayerView {
     return LoadAssetContainerAsync(url, scene);
   }
 
+  private shirtMats: PBRMaterial[] = [];
+  private shortsMats: PBRMaterial[] = [];
+
+  setColors(shirt: Color3, shorts: Color3): void {
+    for (const m of this.shirtMats) m.albedoColor = shirt.clone();
+    for (const m of this.shortsMats) m.albedoColor = shorts.clone();
+  }
+
   constructor(scene: Scene, lighting: Lighting, container: AssetContainer, shirt: Color3, shorts: Color3, name: string) {
     this.root = new TransformNode(`player_${name}`, scene);
     const entries = container.instantiateModelsToScene((n) => `${name}_${n}`, true);
@@ -68,12 +76,14 @@ export class GltfPlayerView implements PlayerView {
       // Cores do time: a camisa e o short vêm do arquivo com nomes fixos.
       const recolor = (mm: typeof mat) => {
         if (!(mm instanceof PBRMaterial)) return;
-        if (mm.name.includes("shirt")) mm.albedoColor = shirt;
-        if (mm.name.includes("shorts")) mm.albedoColor = shorts;
+        if (mm.name.includes("shirt")) this.shirtMats.push(mm);
+        if (mm.name.includes("shorts")) this.shortsMats.push(mm);
       };
       if (mat && "subMaterials" in mat) (mat as { subMaterials: (typeof mat)[] }).subMaterials.forEach(recolor);
       else recolor(mat);
     }
+
+    this.setColors(shirt, shorts);
 
     for (const g of entries.animationGroups) {
       const base = g.name.replace(`${name}_`, "");

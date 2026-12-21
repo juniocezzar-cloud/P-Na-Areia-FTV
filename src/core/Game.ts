@@ -30,11 +30,20 @@ import { enterFullscreenLandscape } from "../ui/Overlays";
 import { enableHavok } from "./Physics";
 import type { QualityProfile } from "./Quality";
 import { createRng } from "./Random";
+import { UNIFORMS, type ControlMode, type UniformId } from "../config/settings";
+import { TEAM_COLORS } from "../render/Markers";
 
 
 export interface MatchOptions {
   target: 12 | 18;
+  sets: 1 | 3;
   difficulty: Difficulty;
+  /** Quem você controla: troca automática ou sempre o mesmo lado. */
+  control: ControlMode;
+  /** Alvo de onde a bola vai cair. */
+  help: boolean;
+  /** Só assistir: a CPU joga pelas duas duplas. */
+  watch: boolean;
 }
 
 /**
@@ -72,8 +81,14 @@ export class Game {
   onGameOver: (won: boolean, score: [number, number]) => void = () => {};
   onMenu: () => void = () => {};
   paused = () => false;
-  /** Modo de demonstração/teste: a IA também joga pela sua dupla (?autoplay na URL). */
-  autoplay = new URLSearchParams(location.search).has("autoplay");
+  /** Teste automático: a IA também joga pela sua dupla (?autoplay na URL). */
+  private readonly urlAutoplay = new URLSearchParams(location.search).has("autoplay");
+  /** A IA joga pela sua dupla (modo assistir, demonstração do menu ou ?autoplay). */
+  autoplay = this.urlAutoplay;
+  /** Partida de fundo do menu: sem placar, sem controles, recomeça sozinha. */
+  private demo = false;
+  private control: ControlMode = "auto";
+  private help = true;
 
   constructor(private canvas: HTMLCanvasElement, private uiRoot: HTMLElement, readonly quality: QualityProfile, readonly timeOfDay: TimeOfDay = "por_do_sol") {}
 
@@ -159,10 +174,58 @@ export class Game {
     this.controlledId = 0;
     this.manualSwitchLock = false;
     this.userPaused = false;
-    this.rules.start(opts.target, 0);
+    this.demo = false;
+    this.autoplay = opts.watch || this.urlAutoplay;
+    this.control = this.autoplay ? "auto" : opts.control;
+    this.help = opts.help;
+    // Lado direito (olhando para a rede) = z negativo = jogador 0; esquerdo = jogador 1.
+    this.controlledId = this.control === "esquerda" ? 1 : 0;
+    this.updateNames();
+    this.rules.start(opts.target, 0, opts.sets);
     this.footprints.clear();
     this.cameraRig.snap();
     this.setPlaying(true);
+  }
+
+  /** Partida CPU × CPU atrás do menu. */
+  startDemo(): void {
+    this.ais = [new TeamAI(0, "dificil", this.rng), new TeamAI(1, "dificil", this.rng)];
+    this.demo = true;
+    this.autoplay = true;
+    this.control = "auto";
+    this.help = true;
+    this.userPaused = false;
+    this.rules.start(18, this.rng() < 0.5 ? 0 : 1, 1);
+    this.footprints.clear();
+    this.cameraRig.mode = "panoramica";
+    this.cameraRig.snap();
+    this.running = true;
+    this.hud.show(false);
+    this.input.setEnabled(false);
+  }
+
+  /** Uniformes das duplas (camisa, short e cor no placar/alvos). */
+  setUniforms(mine: UniformId, opp: UniformId): void {
+    const ids = [mine, opp] as const;
+    this.players.forEach((p, i) => {
+      const u = UNIFORMS[ids[p.team]];
+      this.views[i].setColors(Color3.FromHexString(u.shirt), Color3.FromHexString(u.shorts));
+    });
+    ids.forEach((id, t) => TEAM_COLORS[t].copyFrom(Color3.FromHexString(UNIFORMS[id].hud)));
+    this.hud.setTeams(UNIFORMS[mine].hud, UNIFORMS[opp].hud);
+    this.uniformLabels = [UNIFORMS[mine].label, UNIFORMS[opp].label];
+  }
+  private uniformLabels: [string, string] = ["Laranja", "Azul"];
+
+  /** Placar com "Você × CPU" ou, no modo assistir, com as cores das duplas. */
+  private updateNames(): void {
+    const [a, b] = this.uniformLabels;
+    this.hud.setNames(...(this.autoplay ? [a === b ? `${a} 1` : a, a === b ? `${b} 2` : b] : ["Você", "CPU"]) as [string, string]);
+  }
+
+  /** Nomes no placar: "Você × CPU" ou as cores, no modo assistir. */
+  get teamNames(): [string, string] {
+    return this.hud.names;
   }
 
   setPaused(on: boolean): void {
@@ -181,6 +244,7 @@ export class Game {
 
   private setPlaying(on: boolean): void {
     this.running = on;
+    this.demo = false;
     this.hud.show(on);
     this.input.setEnabled(on);
   }
@@ -192,12 +256,17 @@ export class Game {
       const b = this.ball.position;
       if (b.y < 0.3) this.footprints.ballMark(b.x, b.z);
       this.arena.cheer();
-      const who = winner === 0 ? "Ponto seu!" : "Ponto da CPU";
+      const who = this.autoplay ? `Ponto: ${this.hud.names[winner]}` : winner === 0 ? "Ponto seu!" : "Ponto da CPU";
       this.hud.toast(`${FAULT_TEXT[reason]}<br><small>${who}</small>`, 2);
       for (const p of this.players) if (p.team === winner) setAnim(p, "celebrate");
     });
     ev.on("touch", () => { this.manualSwitchLock = false; });
+    ev.on("setOver", ({ winner, sets }) => {
+      const who = this.autoplay ? this.hud.names[winner] : winner === 0 ? "sua dupla" : "CPU";
+      this.hud.toast(`Set para ${who}!<br><small>Sets ${sets[0]} × ${sets[1]}</small>`, 3);
+    });
     ev.on("gameOver", ({ winner, score }) => {
+      if (this.demo) { this.startDemo(); return; }
       this.setPlaying(false);
       this.onGameOver(winner === 0, score);
     });
@@ -223,13 +292,13 @@ export class Game {
       faceTowards(p, 0, p.z);
     }
     const server = this.players.find((p) => p.team === team && p.slot === slot)!;
-    if (team === 0) this.controlledId = server.id;
+    if (team === 0 && this.control === "auto") this.controlledId = server.id;
     this.ball.hold({ x: server.x - teamSide(team) * 0.35, y: 0.11, z: server.z });
   }
 
   private update(dt: number): void {
     const raw = this.input.poll();
-    if (raw.pause && this.running) this.setPaused(!this.userPaused);
+    if (raw.pause && this.running && !this.demo) this.setPaused(!this.userPaused);
     if (!this.running || this.paused() || this.userPaused) {
       this.syncViews(dt);
       this.cameraUpdate(dt);
@@ -237,7 +306,7 @@ export class Game {
     }
 
     if (raw.toggleCamera) this.cameraRig.toggle();
-    if (raw.switchPlayer && this.rules.phase !== "saque") {
+    if (raw.switchPlayer && this.rules.phase !== "saque" && this.control === "auto") {
       this.controlledId = this.controlledId === 0 ? 1 : 0;
       this.manualSwitchLock = true;
     }
@@ -377,7 +446,7 @@ export class Game {
     const phase = this.rules.phase;
     const bp = this.ball.position, bv = this.ball.velocity;
     const land = phase === "jogo" && !this.ball.isHeld ? predictLanding(bp, bv) : null;
-    if (land && land.t > 0.05) this.landing.show(land.x, land.z, land.t, dt);
+    if (land && land.t > 0.05 && this.help) this.landing.show(land.x, land.z, land.t, dt);
     else this.landing.hide();
 
     // Mira aparece quando é a vez da sua dupla atacar (2º/3º toque) ou no seu saque.
@@ -402,7 +471,7 @@ export class Game {
 
   /** Controle troca para o jogador da sua dupla mais perto de onde a bola vai chegar. */
   private autoSwitch(): void {
-    if (this.rules.phase !== "jogo" || this.manualSwitchLock) return;
+    if (this.rules.phase !== "jogo" || this.manualSwitchLock || this.control !== "auto") return;
     const mine = this.players.filter((p) => p.team === 0);
     const current = mine.find((p) => p.id === this.controlledId)!;
     const other = mine.find((p) => p.id !== this.controlledId)!;

@@ -19,6 +19,7 @@ export class Hud {
   private powerEl: HTMLDivElement;
   private needleEl: HTMLDivElement;
   private toastTimer = 0;
+  private lastMeta = "";
   private shotTimer = 0;
   private gradeTimer = 0;
 
@@ -29,9 +30,9 @@ export class Hud {
     this.el.innerHTML = `
       <div class="hud-top">
         <div class="score">
-          <div class="team a"><span class="serve"></span><span>VOCÊ</span><span class="pts">0</span></div>
+          <div class="team a"><span class="serve"></span><span class="nm">VOCÊ</span><span class="pts">0</span></div>
           <div class="meta"><span data-target>até 18</span></div>
-          <div class="team b"><span class="pts">0</span><span>CPU</span><span class="serve"></span></div>
+          <div class="team b"><span class="pts">0</span><span class="nm">CPU</span><span class="serve"></span></div>
         </div>
         <div class="touches"><span class="tlabel">toques</span>${dots("a")}<span class="sep"></span>${dots("b")}</div>
       </div>
@@ -76,7 +77,9 @@ export class Hud {
     this.pts[1].textContent = String(m.score[1]);
     this.serve[0].classList.toggle("on", m.servingTeam === 0);
     this.serve[1].classList.toggle("on", m.servingTeam === 1);
-    this.target.textContent = m.phase === "saque" ? "saque" : `até ${m.target}`;
+    const sets = m.setsToWin > 1 ? `<small>sets ${m.sets[0]}–${m.sets[1]}</small>` : "";
+    const meta = (m.phase === "saque" ? "saque" : `até ${m.target}`) + sets;
+    if (meta !== this.lastMeta) { this.target.innerHTML = meta; this.lastMeta = meta; }
     for (const team of [0, 1] as const) {
       const n = m.phase === "jogo" && m.touchTeam === team ? m.touches : 0;
       this.dots[team].forEach((d, i) => d.classList.toggle("on", i < n));
@@ -118,6 +121,21 @@ export class Hud {
 
   show(on: boolean): void {
     this.el.classList.toggle("hidden", !on);
+  }
+
+  /** Nomes das duplas no placar. */
+  names: [string, string] = ["Você", "CPU"];
+  setNames(a: string, b: string): void {
+    this.names = [a, b];
+    const nm = this.el.querySelectorAll<HTMLElement>(".nm");
+    nm[0].textContent = a.toUpperCase();
+    nm[1].textContent = b.toUpperCase();
+  }
+
+  /** Cor de cada dupla no placar e nos toques. */
+  setTeams(a: string, b: string): void {
+    this.el.style.setProperty("--team-a", a);
+    this.el.style.setProperty("--team-b", b);
   }
 }
 

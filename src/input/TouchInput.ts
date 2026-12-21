@@ -14,6 +14,24 @@ export class TouchInput implements InputSource {
   private joy = { x: 0, y: 0 };
   private pressed = new Set<string>();
   private readonly radius = 55;
+  private fixedJoy = false;
+
+  /**
+   * Preferências do controle: analógico flutuante (aparece onde o polegar encosta)
+   * ou fixo (sempre no mesmo lugar), e o tamanho dos botões.
+   */
+  setLayout(joystick: "flutuante" | "fixo", buttonScale: number): void {
+    this.fixedJoy = joystick === "fixo";
+    this.el.classList.toggle("joy-fixed", this.fixedJoy);
+    this.el.style.setProperty("--btn-scale", String(buttonScale));
+    if (this.joyId === null) this.base.classList.toggle("hidden", !this.fixedJoy);
+  }
+
+  /** Centro do analógico fixo, na tela. */
+  private fixedCenter(): { x: number; y: number } {
+    const r = this.base.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement("div");
@@ -56,10 +74,14 @@ export class TouchInput implements InputSource {
     if (this.joyId !== null) return;
     e.preventDefault();
     this.joyId = e.pointerId;
-    const r = this.zone.getBoundingClientRect();
-    this.joyOrigin = { x: e.clientX, y: e.clientY };
-    this.base.style.left = `${e.clientX - r.left}px`;
-    this.base.style.top = `${e.clientY - r.top}px`;
+    if (this.fixedJoy) {
+      this.joyOrigin = this.fixedCenter();
+    } else {
+      const r = this.zone.getBoundingClientRect();
+      this.joyOrigin = { x: e.clientX, y: e.clientY };
+      this.base.style.left = `${e.clientX - r.left}px`;
+      this.base.style.top = `${e.clientY - r.top}px`;
+    }
     this.base.classList.remove("hidden");
     this.updateKnob(e.clientX, e.clientY);
   };
@@ -74,7 +96,7 @@ export class TouchInput implements InputSource {
     if (e.pointerId !== this.joyId) return;
     this.joyId = null;
     this.joy = { x: 0, y: 0 };
-    this.base.classList.add("hidden");
+    if (!this.fixedJoy) this.base.classList.add("hidden");
     this.knob.style.transform = "translate(-50%, -50%)";
   };
 
@@ -105,7 +127,11 @@ export class TouchInput implements InputSource {
 
   setEnabled(on: boolean): void {
     this.el.classList.toggle("hidden", !on);
-    if (!on) { this.joyId = null; this.joy = { x: 0, y: 0 }; this.base.classList.add("hidden"); }
+    if (!on) {
+      this.joyId = null; this.joy = { x: 0, y: 0 };
+      this.knob.style.transform = "translate(-50%, -50%)";
+      if (!this.fixedJoy) this.base.classList.add("hidden");
+    }
   }
 
   dispose(): void {

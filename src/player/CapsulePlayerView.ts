@@ -24,6 +24,13 @@ export class CapsulePlayerView implements PlayerView {
   private ring: Mesh;
   private shadowBlob: Mesh;
   private runPhase = 0;
+  private shirtMat: ReturnType<typeof createPbr>;
+  private shortsMat: ReturnType<typeof createPbr>;
+
+  setColors(shirt: Color3, shorts: Color3): void {
+    this.shirtMat.albedoColor = shirt.clone();
+    this.shortsMat.albedoColor = shorts.clone();
+  }
 
   constructor(scene: Scene, lighting: Lighting, color: Color3, name: string) {
     this.root = new TransformNode(`player_${name}`, scene);
@@ -31,8 +38,10 @@ export class CapsulePlayerView implements PlayerView {
     this.body.parent = this.root;
 
     const shirt = createPbr(scene, `shirt_${name}`, { color, roughness: 0.75 });
+    this.shirtMat = shirt;
     const skin = createPbr(scene, `skin_${name}`, { color: new Color3(0.78, 0.56, 0.4), roughness: 0.6 });
     const shorts = createPbr(scene, `shorts_${name}`, { color: color.scale(0.45), roughness: 0.8 });
+    this.shortsMat = shorts;
 
     const legLen = 0.85;
     this.torso = MeshBuilder.CreateCapsule("torso", { radius: PLAYER.radius, height: 0.85, tessellation: 12 }, scene);

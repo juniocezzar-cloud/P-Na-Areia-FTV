@@ -5,7 +5,8 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import type { Scene } from "@babylonjs/core/scene";
 
-const TEAM_COLORS = [new Color3(1, 0.55, 0.12), new Color3(0.25, 0.6, 1)];
+/** Cor de cada dupla nos alvos (segue o uniforme escolhido). */
+export const TEAM_COLORS = [new Color3(1, 0.55, 0.12), new Color3(0.25, 0.6, 1)];
 
 function flatMat(scene: Scene, name: string, alpha: number): StandardMaterial {
   const m = new StandardMaterial(name, scene);
