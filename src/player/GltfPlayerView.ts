@@ -33,9 +33,9 @@ function kitTexture(scene: Scene, kit: string, part: "camisa" | "short"): Textur
 
 const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new Vector3(0, 0, 1);
 /** Ossos usados no olhar e no ponto de contato com a bola. */
-const CONTACT_BONES = ["Neck", "Head", "HeadTop_End", "Spine2", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "LeftToeBase", "RightFoot", "RightToeBase"];
+const CONTACT_BONES = ["Neck", "Head", "HeadTop_End", "Spine2", "LeftArm", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "LeftToeBase", "RightFoot", "RightToeBase"];
 /** Golpes em que o olhar se mistura pouco com a animação. */
-const STRONG = new Set<PlayerAnim>(["kick", "shark", "peitada", "serve", "celebrate"]);
+const STRONG = new Set<PlayerAnim>(["kick", "shark", "peitada", "ombrada", "serve", "celebrate"]);
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Arquivo do jogador: esqueleto Mixamo + corpo + animações (gerado por tools/blender/build_player_glb.py). */
@@ -80,6 +80,8 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   touch_cabeca: { group: "Header", from: 0.2, to: 1.05, loop: false, speed: 1.2, contact: 0.53 },
   // Peito: agacha e amortece (reforçado pela pose de "peito aberto" abaixo).
   touch_peito: { group: "ChestTouch", from: 0.05, to: 0.95, loop: false, speed: 1.2, contact: 0.55, heights: [[0.3, 1.23], [0.45, 1.15], [0.55, 1.1]] },
+  // Ombro: o mesmo amortecido do peito, com o tronco girado (o ombro esquerdo vai na bola).
+  touch_ombro: { group: "ChestTouch", from: 0.05, to: 0.95, loop: false, speed: 1.2, contact: 0.55, heights: [[0.3, 1.36], [0.45, 1.28], [0.55, 1.23]] },
   touch_coxa: { group: "ThighTouch", from: 0, to: 0.63, loop: false, speed: 1, contact: 0.25, heights: [[0.15, 0.86], [0.25, 1.01], [0.35, 1.06]] },
   // Pé: perna esticada para a frente (trecho final do chute, mais lento).
   touch_pe: { group: "Pass", from: 0.3, to: 1.25, loop: false, speed: 1.3, contact: 0.6, heights: PASS_FOOT },
@@ -93,10 +95,12 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   shark: { group: "SharkFlip", from: SHARK_CLIP.from, to: SHARK_CLIP.to, loop: false, speed: SHARK_CLIP.speed },
   // Peitada: continua o pulo (Jumping Down) com as poses de peitada (arqueia, joelho sobe, chicote do peito).
   peitada: { group: "Jump", from: 0.47, to: 1.4, loop: false, speed: 1 },
+  // Ombrada: o mesmo pulo da peitada; no contato o tronco gira e o ombro bate na bola por cima da rede.
+  ombrada: { group: "Jump", from: 0.47, to: 1.4, loop: false, speed: 1 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
-const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", shark: "jump", peitada: "jump", fall_side: "idle", fall_front: "idle", getup: "idle" };
+const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", shark: "jump", peitada: "jump", ombrada: "jump", touch_ombro: "touch_peito", fall_side: "idle", fall_front: "idle", getup: "idle" };
 /** Corpo de cabeça para baixo, deitado ou rolando: a cabeça não acompanha a bola. */
 const NO_LOOK = new Set<PlayerAnim>(["shark", "fall_side", "fall_front", "getup"]);
 
@@ -152,6 +156,27 @@ const POSES: Partial<Record<PlayerAnim, PoseLayer | PoseLayer[]>> = {
     {
       at: "contact", offset: 0.02, rise: 0.07, hold: 0.06, fall: 0.25,
       keys: [["Spine", "x", 24], ["Spine1", "x", 18], ["Neck", "x", -12]],
+    },
+  ],
+  // Ombro: corpo de lado com o ombro esquerdo na frente e mais alto; braço esquerdo baixo (longe da
+  // bola, para não parecer mão) e o direito aberto.
+  touch_ombro: {
+    rise: 0.08, hold: 0.25, fall: 0.3,
+    keys: [["Spine", "y", -15], ["Spine1", "y", -10], ["Spine", "z", 14], ["Spine1", "z", 10],
+      ["LeftArm", "y", 40], ["LeftArm", "x", 40], ["RightArm", "y", 50], ["RightArm", "z", -25]],
+  },
+  ombrada: [
+    // Preparo no ar igual ao da peitada (arqueia, braços abertos, joelho sobe)...
+    {
+      untilContact: true, rise: 0.12, hold: 0.05, fall: 0.4,
+      keys: [["Spine", "x", -22], ["Spine1", "x", -18], ["Spine2", "x", -10], ["Neck", "x", 14],
+        ["LeftArm", "z", 80], ["RightArm", "z", -80], ["LeftArm", "y", 50], ["RightArm", "y", -50],
+        ["RightUpLeg", "x", 75], ["RightLeg", "x", -85]],
+    },
+    // ...e no contato o tronco gira e desce: o ombro esquerdo bate na bola por cima da rede.
+    {
+      at: "contact", offset: 0.02, rise: 0.07, hold: 0.08, fall: 0.25,
+      keys: [["Spine", "y", -32], ["Spine1", "y", -24], ["Spine", "x", 16], ["Spine1", "x", 12], ["Spine", "z", 10]],
     },
   ],
   // Queda de quatro apoios: corpo mais baixo, tronco mais inclinado e braços esticados até a areia.
@@ -324,9 +349,10 @@ export class GltfPlayerView implements PlayerView {
     const fromSec = contact !== undefined ? Math.max(clip.from ?? 0, contact - lead * clip.speed) : clip.from;
     // Peitada no meio do pulo: o pulo continua (só as poses mudam). Vinda de uma peitada que começou
     // no pulo (botão PEITO), o preparo já está no máximo e só se acerta o momento do contato.
-    const continuing = anim === "peitada" && (prevAnim === "jump" || prevAnim === "peitada") && this.current === g && g.isPlaying;
+    const air = (a: PlayerAnim | null) => a === "peitada" || a === "ombrada";
+    const continuing = air(anim) && (prevAnim === "jump" || air(prevAnim)) && this.current === g && g.isPlaying;
     // tempo até o contato (as poses "no contato" se acertam por ele)
-    this.setPoses(anim, contact !== undefined && fromSec !== undefined ? (contact - fromSec) / clip.speed : lead, continuing && prevAnim === "peitada");
+    this.setPoses(anim, contact !== undefined && fromSec !== undefined ? (contact - fromSec) / clip.speed : lead, continuing && air(prevAnim));
     if (continuing) return;
     const from = fromSec !== undefined ? fromSec * fps : g.from;
     const to = clip.to !== undefined ? Math.min(g.to, clip.to * fps) : g.to;
@@ -449,6 +475,7 @@ export class GltfPlayerView implements PlayerView {
     let c: Vector3 | undefined, ahead = 0.16;
     if (part === "cabeca") { c = mid(pos("Head"), pos("HeadTop_End")); ahead = 0.18; }
     else if (part === "peito") { c = pos("Spine2"); ahead = 0.24; }
+    else if (part === "ombro") { c = pos("LeftArm"); ahead = 0.14; if (c) c = c.add(new Vector3(0, 0.07, 0)); }
     else if (part === "coxa") {
       const l = mid(pos("LeftUpLeg"), pos("LeftLeg")), r = mid(pos("RightUpLeg"), pos("RightLeg"));
       c = higher(l, r); ahead = 0.14; if (c) c = c.add(new Vector3(0, 0.1, 0));
@@ -457,7 +484,7 @@ export class GltfPlayerView implements PlayerView {
       if (c) c = c.add(new Vector3(0, 0.08, 0));
     }
     const p = this.root.position;
-    if (!c) return { x: p.x + fx * 0.3, y: { pe: 0.45, coxa: 0.85, peito: 1.35, cabeca: 1.85 }[part], z: p.z + fz * 0.3 };
+    if (!c) return { x: p.x + fx * 0.3, y: { pe: 0.45, coxa: 0.85, peito: 1.35, ombro: 1.45, cabeca: 1.85 }[part], z: p.z + fz * 0.3 };
     return { x: c.x + fx * ahead, y: c.y, z: c.z + fz * ahead };
   }
 

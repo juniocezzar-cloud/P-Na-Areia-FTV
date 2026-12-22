@@ -77,7 +77,7 @@ html, body {
   transform: translate(-50%, -50%); pointer-events: none;
 }
 .action-pad {
-  position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); width: 240px; height: 200px; pointer-events: none;
+  position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); width: 290px; height: 200px; pointer-events: none;
 }
 .abtn {
   position: absolute; border-radius: 50%; border: 3px solid rgba(255,255,255,.5); color: #fff; font-weight: 900;
@@ -85,21 +85,41 @@ html, body {
   pointer-events: auto; touch-action: none; text-shadow: 0 1px 3px rgba(0,0,0,.6);
 }
 .abtn.pressed { filter: brightness(1.4); transform: scale(.94); }
-.abtn.touch-btn { width: 86px; height: 86px; right: 0; bottom: 0; background: rgba(46,160,90,.5); }
-.abtn.attack { width: 74px; height: 74px; right: 98px; bottom: 6px; background: rgba(214,60,50,.5); }
-.abtn.pingo { width: 64px; height: 64px; right: 96px; bottom: 96px; background: rgba(150,80,200,.48); }
-.abtn.jump { width: 64px; height: 64px; right: 12px; bottom: 100px; background: rgba(27,95,174,.48); }
-.abtn.switch { width: 48px; height: 48px; right: 182px; bottom: 140px; background: rgba(0,0,0,.4); font-size: .6rem; }
-/* Ataque em quatro botões (padrão): CHAPA e CABEÇA ao lado do TOQUE, SHARK e PEITO mais à esquerda */
-.abtn.atk { width: 60px; height: 60px; font-size: .68rem; }
-.abtn.atk-chapa { right: 96px; bottom: 2px; background: rgba(214,60,50,.5); }
-.abtn.atk-cabeca { right: 96px; bottom: 70px; background: rgba(176,44,110,.5); }
-.abtn.atk-shark { right: 164px; bottom: 2px; background: rgba(232,112,20,.55); }
-.abtn.atk-peito { right: 164px; bottom: 70px; background: rgba(196,150,28,.55); }
-.touch:not(.atk-um) .abtn.attack { display: none; }
-.touch:not(.atk-um) .abtn.pingo { width: 54px; height: 54px; right: 92px; bottom: 140px; }
-.touch:not(.atk-um) .abtn.switch { right: 232px; bottom: 140px; }
-.touch.atk-um .abtn.atk { display: none; }
+
+/* Botões por fase: o toque escolhido (segure para carregar a força e solte no verde) */
+.abtn.pick { width: 64px; height: 64px; flex-direction: column; gap: 1px; font-size: .56rem; letter-spacing: .02em; display: none; }
+.abtn.pick svg { width: 30px; height: 30px; }
+.abtn.pick.p-toque { background: rgba(10,38,84,.72); border-color: #e8b84a; }
+.abtn.pick.p-ataque { background: rgba(214,84,26,.72); border-color: #ffe0b0; }
+.abtn.pick.pressed { filter: brightness(1.25); box-shadow: 0 0 0 4px rgba(255,210,63,.55); }
+.abtn.pick.slot4 { right: 0; bottom: 0; }
+.abtn.pick.slot3 { right: 72px; bottom: 6px; }
+.abtn.pick.slot2 { right: 144px; bottom: 18px; }
+.abtn.pick.slot1 { right: 216px; bottom: 36px; }
+.panel-title {
+  position: absolute; right: 128px; bottom: 108px; width: 160px; text-align: center; display: none;
+  font-weight: 900; font-size: .66rem; letter-spacing: .08em; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none;
+}
+.panel-title.t-toque { color: #ffd98a; }
+.panel-title.t-ataque { color: #ffb38a; right: 70px; bottom: 96px; }
+.panel-title.t-saque { color: #fff; right: 0; bottom: 96px; width: 90px; }
+.abtn.serve-btn { width: 86px; height: 86px; right: 0; bottom: 0; background: rgba(46,160,90,.6); display: none; }
+.abtn.jump { width: 54px; height: 54px; right: 0; bottom: 78px; background: rgba(27,95,174,.55); font-size: .66rem; }
+.abtn.pingo { width: 50px; height: 50px; right: 72px; bottom: 84px; background: rgba(150,80,200,.55); font-size: .62rem; display: none; }
+.abtn.switch { width: 44px; height: 44px; right: 0; bottom: 142px; background: rgba(0,0,0,.4); font-size: .55rem; }
+.abtn.attack, .abtn.touch-btn { display: none; }
+.touch.panel-toque:not(.simples) .p-toque, .touch.panel-ataque:not(.simples) .p-ataque { display: flex; }
+.touch.panel-toque:not(.simples) .t-toque, .touch.panel-ataque:not(.simples) .t-ataque, .touch.panel-saque:not(.simples) .t-saque { display: block; }
+.touch.panel-ataque:not(.simples) .abtn.pingo { display: flex; }
+.touch.panel-saque:not(.simples) .abtn.serve-btn { display: flex; }
+.touch.panel-saque:not(.simples) .abtn.jump, .touch.panel-saque:not(.simples) .abtn.switch { display: none; }
+
+/* Controle simples (opção): TOQUE, ATAQUE e PINGO automáticos */
+.touch.simples .abtn.touch-btn { display: flex; width: 86px; height: 86px; right: 0; bottom: 0; background: rgba(46,160,90,.5); }
+.touch.simples .abtn.attack { display: flex; width: 74px; height: 74px; right: 98px; bottom: 6px; background: rgba(214,60,50,.5); }
+.touch.simples .abtn.pingo { display: flex; width: 64px; height: 64px; right: 96px; bottom: 96px; font-size: .78rem; }
+.touch.simples .abtn.jump { width: 64px; height: 64px; right: 12px; bottom: 100px; font-size: .78rem; }
+.touch.simples .abtn.switch { width: 48px; height: 48px; right: 182px; bottom: 140px; font-size: .6rem; }
 
 /* Girar o celular */
 .rotate { z-index: 50; }
@@ -150,7 +170,31 @@ button { touch-action: manipulation; }
 }
 .grade.perfeito { background: #2ecc71; color: #06324a; }
 .grade.bom { background: #f1c40f; color: #06324a; }
-.grade.cedo, .grade.atrasado { background: #e74c3c; color: #fff; }
+.grade.cedo, .grade.atrasado, .grade.fraco, .grade.forte { background: #e74c3c; color: #fff; }
+
+/* Barra de força dos toques (ao lado do jogador): sobe enquanto o botão está apertado */
+.force {
+  position: absolute; left: 60%; top: 30%; width: 62px; pointer-events: none; color: #fff;
+  font-weight: 900; text-shadow: 0 1px 3px rgba(0,0,0,.8); transition: opacity .15s;
+}
+.force.hidden { display: none; }
+.force-pct { font-size: .8rem; text-align: left; margin-bottom: 3px; white-space: nowrap; }
+.force.bom .force-pct { color: #7dffa8; }
+.force.estoura .force-pct { color: #ff8a7a; }
+.force-bar {
+  position: relative; width: 16px; height: 96px; border-radius: 8px; overflow: hidden;
+  border: 2px solid rgba(255,255,255,.85); background: rgba(6,50,74,.55); box-shadow: 0 2px 10px rgba(0,0,0,.45);
+}
+.force-zone { position: absolute; left: 0; right: 0; }
+.force-zone.over { background: rgba(231,76,60,.45); }
+.force-zone.good { background: rgba(46,204,113,.35); border-top: 1px solid rgba(255,255,255,.7); border-bottom: 1px solid rgba(255,255,255,.7); }
+.force-zone.weak { background: rgba(241,196,15,.3); }
+.force-fill { position: absolute; left: 3px; right: 3px; bottom: 0; height: 0; border-radius: 4px 4px 0 0; background: #f1c40f; box-shadow: 0 0 6px rgba(255,255,255,.6); }
+.force.bom .force-fill { background: #2ecc71; }
+.force.estoura .force-fill { background: #e74c3c; }
+.force.locked .force-bar { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 2px 10px rgba(0,0,0,.45); }
+.force-tags { position: absolute; left: 22px; bottom: 0; height: 96px; width: 52px; font-size: .55rem; letter-spacing: .03em; }
+.force-tags span { position: absolute; left: 0; transform: translateY(50%); opacity: .85; }
 .toast { top: 46%; }
 
 /* Barra de força do saque */

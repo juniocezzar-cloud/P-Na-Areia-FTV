@@ -126,6 +126,7 @@ export class SoundSystem {
       pe: { f0: 190, f1: 55, dur: 0.13, slap: 1800, slapGain: 0.9 },
       coxa: { f0: 150, f1: 60, dur: 0.12, slap: 1100, slapGain: 0.5 },
       peito: { f0: 120, f1: 55, dur: 0.16, slap: 700, slapGain: 0.35 },
+      ombro: { f0: 140, f1: 60, dur: 0.13, slap: 1000, slapGain: 0.45 },
       cabeca: { f0: 240, f1: 110, dur: 0.1, slap: 2200, slapGain: 0.7 },
     }[part];
     this.thump(t, p.f0, p.f1, p.dur, 0.45 + 0.55 * s);

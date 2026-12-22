@@ -19,14 +19,15 @@ O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
   - dificuldade dos adversários;
   - uniforme de cada dupla (9 cores);
   - quem você controla: troca automática, lado esquerdo ou lado direito;
+  - câmera do começo da partida (panorâmica ou de costas);
   - ajuda de posicionamento (alvo de onde a bola vai cair);
-  - no celular: analógico flutuante ou fixo, botões de ataque (quatro golpes ou um ATAQUE automático) e o tamanho dos botões;
+  - no celular: analógico flutuante ou fixo, botões (por fase, com barra de força, ou simples) e o tamanho dos botões;
   - efeitos sonoros e música do menu (ligados ou desligados);
   - horário (pôr do sol ou dia) e gráficos (automático, leve, médio, alto). Esses dois recarregam o jogo.
 
 ### Sons
 
-Todos os sons são gerados na hora pelo navegador (Web Audio), sem arquivos de áudio: batida na bola diferente para pé, coxa, peito e cabeça; bola na areia e na rede; apito do árbitro (liberando o saque, no ponto, no fim do set e da partida); torcida com murmúrio, comemoração e "uuuh" nos ataques fortes; vinheta de vitória ou derrota. Ficam em `src/audio/Sound.ts`.
+Todos os sons são gerados na hora pelo navegador (Web Audio), sem arquivos de áudio: batida na bola diferente para pé, coxa, peito, ombro e cabeça; bola na areia e na rede; apito do árbitro (liberando o saque, no ponto, no fim do set e da partida); torcida com murmúrio, comemoração e "uuuh" nos ataques fortes; vinheta de vitória ou derrota. Ficam em `src/audio/Sound.ts`.
 
 **Música do menu:** uma playlist de pagode instrumental composta pelo próprio jogo (`src/audio/Pagode.ts`): cavaquinho no telecoteco, pandeiro, surdo, tantã, tamborim, baixo e uma melodia de assobio. São 4 faixas com tom e andamento diferentes, cerca de 2 minutos cada, e o nome da faixa aparece no menu.
 
@@ -42,24 +43,29 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 |---|---|---|
 | Mover | Joystick (polegar esquerdo, em qualquer ponto da metade esquerda) | WASD ou setas |
 | Pular | PULAR | Espaço |
-| Toque / passe | TOQUE | J |
-| Ataque escolhido | CHAPA · SHARK · PEITO · CABEÇA | 1 · 2 · 3 · 4 |
-| Ataque automático (o jogo escolhe o golpe) | ATAQUE (em **Opções → Botões de ataque → Um só**) | K |
-| Pingo (bola curta e colocada) | PINGO | L |
+| Recepção / levantada (segure e solte no verde) | OMBRO · CABEÇA · CHAPA · PEITO | 1 · 2 · 3 · 4 (segure) |
+| Ataque (segure e solte no verde) | OMBRO · CABEÇA · SHARK | 1 · 2 · 3 (segure) |
+| Saque | SACAR | J ou 1 |
+| Toque / ataque automático (sem barra) | TOQUE / ATAQUE (em **Opções → Botões → Simples**) | J / K |
+| Pingo (bola curta e colocada) | PINGO (no ataque) | L |
 | Trocar jogador | TROCAR | Q ou Tab |
-| Trocar câmera | botão 🎥 no topo | C |
+| Trocar câmera (panorâmica ↔ de costas) | botão 🎥 no topo | C |
 | Pausar | botão ❚❚ no topo | P ou Esc |
 
-- **Não existe toque com as mãos.** O jogo escolhe a parte do corpo pela altura da bola: **pé**, **coxa**, **peito** ou **cabeça**. No toque de peito o jogador abre bem os braços, longe da bola.
+- **Não existe toque com as mãos.** Os toques são de **chapa** (pé), **coxa**, **peito**, **ombro** ou **cabeça**. No toque de peito o jogador abre bem os braços, longe da bola; no de ombro ele fica de lado, com o ombro esquerdo na bola e o braço baixo.
 - **Alvo no chão:** um anel mostra onde a bola vai cair (laranja = sua quadra, azul = adversário). O anel de dentro fecha quando a bola está chegando.
-- **TOQUE** faz o fundamento certo para o momento: no 1º toque é a recepção, no 2º a levantada para o parceiro perto da rede, e no 3º a bola de segurança para o outro lado.
-- **Botões de ataque:** no celular o ataque tem quatro botões, um para cada golpe. Cada botão espera a bola chegar na altura do golpe (pode apertar um pouco antes):
-  - **CHAPA:** espera a bola descer até o pé e bate de chapa, sem pular.
-  - **SHARK:** salto mortal com a levantada alta perto da rede; sem bola para isso, sai o golpe automático.
-  - **PEITO:** pula sozinho na hora certa e faz a peitada no alto do pulo; já no ar (depois do PULAR), faz a peitada na hora. Apertado tarde, faz a peitada sem sair do chão.
-  - **CABEÇA:** cabeceio com a bola alta (no chão ou no pulo); com a bola baixa demais, sai o golpe automático.
-
-  Quem preferir um botão só escolhe **Opções → Botões de ataque → Um só**: o ATAQUE escolhe o golpe pela altura da bola, como na tabela abaixo.
+- **Botões por fase (padrão):** os botões da direita mudam com a jogada.
+  - **ESCOLHA O TOQUE** (recepção, defesa e levantada): **OMBRO**, **CABEÇA**, **CHAPA** e **PEITO**. No 1º toque da dupla é a recepção (bola alta para o meio da sua quadra); no 2º, a levantada para o parceiro perto da rede. Cada botão espera a bola chegar na altura da parte escolhida (a chapa espera a bola descer até o pé, o peito até o peito, o ombro até o ombro). Se a bola não der para aquela parte (ex.: cabeça com a bola baixa), o jogo usa a parte certa pela altura.
+  - **ATAQUE** (depois de dois toques da sua dupla): **OMBRO**, **CABEÇA** e **SHARK** (e o **PINGO**).
+    - **OMBRO:** com a levantada perto da rede, pula sozinho na hora certa e bate com o ombro por cima da rede (ombrada).
+    - **CABEÇA:** cabeceio com a bola alta (no chão ou no pulo).
+    - **SHARK:** salto mortal com a levantada alta perto da rede; sem bola para isso, sai o golpe automático.
+  - **SAQUE:** no seu saque aparece só o **SACAR** (barra de força do saque, abaixo).
+- **Barra de força dos toques:** segure o botão do toque e a barra sobe ao lado do jogador: **FRACO** (amarelo), **BOM** (verde, de 39% a 81%) e **ESTOURA** (vermelho). Solte no verde. O toque sai quando a bola chega (pode soltar antes: ele espera a bola por ~1 s); se a bola chegar com o botão ainda apertado, sai com a força daquele momento.
+  - Recepção e levantada **fracas** saem baixas e curtas; **estouradas** saem altas e longas e podem passar a rede (bola de graça para o adversário).
+  - No ataque, fraco sai lento e curto (fácil de defender); estourado sai rápido e longo e pode sair pelo fundo.
+  - A nota aparece na tela: **PERFEITO** (meio do verde), **BOM**, **FRACO** ou **ESTOUROU**. Apertar com a bola já passando dá **ATRASADO**.
+- **Controle simples (opção):** em **Opções → Botões → Simples** voltam os botões **TOQUE** e **ATAQUE**, sem barra: o TOQUE faz o fundamento certo para o momento e o ATAQUE escolhe o golpe pela altura da bola, como na tabela abaixo.
 - **Golpes para o outro lado (ATAQUE automático):**
 
   | Golpe | Como sai |
@@ -71,13 +77,13 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
   | **Pingo** | PINGO: bola curta, que passa raspando a rede e cai logo depois dela |
 
 - **Mira:** quando é a vez da sua dupla atacar, aparecem dois alvos na quadra adversária (amarelo = ataque, roxo = pingo). O joystick move a mira: para os lados escolhe **paralela** ou **diagonal**, e para frente manda a bola mais **no fundo**. O nome do golpe aparece na tela (ex.: "Shark attack na diagonal no fundo").
-- **Timing:** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
-- **Saque com barra de força:** é um chute com a bola parada na areia, com corrida de dois passos (o sacador espera atrás da bola, um pouco à esquerda). Aperte TOQUE ou ATAQUE uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
+- **Timing (controle simples):** cada toque seu recebe uma nota (**PERFEITO**, **BOM**, **CEDO** ou **ATRASADO**). Para tirar PERFEITO, aperte quando a bola estiver bem perto do corpo. Quanto melhor a nota, mais precisa (e, no ataque, mais rápida) sai a bola.
+- **Saque com barra de força:** é um chute com a bola parada na areia, com corrida de dois passos (o sacador espera atrás da bola, um pouco à esquerda). Aperte SACAR (ou TOQUE/ATAQUE no controle simples) uma vez: aparece a barra **FORÇA DO SAQUE**, que vai e volta. Aperte de novo para chutar. Pouca força faz a bola cair curta, perto da rede; força média cai no meio da quadra; muita força vai para o fundo. A ponta vermelha da barra faz a bola sair. Use o joystick (ou as setas) para escolher o lado. O alvo amarelo do outro lado acompanha a barra e mostra onde a bola vai cair.
 - **Bloqueio:** quando o adversário vai atacar, a dupla se divide como no futevôlei de alto nível: um fica colado na rede e o outro no fundo, na diagonal. Pule (PULO) perto da rede junto com o atacante: se a bola bater no seu corpo (do quadril à cabeça, acima da rede), é bloqueio. O bloqueio seco devolve a bola para o lado de lá; o amortecido sobe no seu lado para o parceiro jogar. O bloqueio conta como um toque da dupla, e o saque não pode ser bloqueado.
 - **Shark de verdade:** no último passo o atacante fica de lado para a rede (ombro esquerdo para ela), dá a alavanca com a perna, deita para trás no ar e chuta com o corpo de cabeça para baixo, baixo (a cabeça passa a ~1 m da areia) e com a perna do chute esticada para cima. No giro, os **pés** vão para o lado da rede e a cabeça vai para longe dela. **Depois do shark ele nunca cai em pé:** sorteia entre cair meio de lado (mão na areia, deita de lado, senta e levanta, ~2 s) e cair de quatro apoios (mãos e pés na areia, ~1,2 s). Enquanto está na areia, o parceiro assume a jogada.
 - **Ritmo:** as bolas de recepção e levantada são mais baixas e rápidas no nível difícil (perto do futevôlei profissional, ~1 s entre toques) e mais altas no fácil (`TEMPO` em `src/config/gameplay.ts`).
-- Você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
-- A câmera começa na **panorâmica** (visão de transmissão, com a quadra inteira). O botão 🎥 troca para a terceira pessoa.
+- No controle simples, você pode apertar o botão um pouco antes da bola chegar: o jogo guarda a ação por cerca de 0,4 s.
+- **Câmeras:** **panorâmica** (de lado, como na transmissão de TV, com a quadra inteira) ou **de costas** (alta, atrás da linha de fundo da sua dupla, olhando para a rede). Escolha a do começo da partida em **Opções → Câmera**; o botão 🎥 troca durante o jogo.
 
 ### Regras implementadas
 
@@ -136,7 +142,7 @@ Nesse modo o PWA (instalar na tela inicial) não funciona, porque ele exige HTTP
 │  ├─ input/                      Teclado, joystick e botões touch → comandos
 │  ├─ ai/                         IA de uma dupla (usada pela CPU e pelo seu parceiro)
 │  ├─ match/                      Regras da partida (toques, saque, pontos, faltas)
-│  ├─ camera/                     Câmera em terceira pessoa e panorâmica
+│  ├─ camera/                     Câmeras panorâmica e de costas
 │  ├─ ui/                         Menu, opções, placar, avisos e estilos
 │  └─ net/                        Tipos para o multiplayer futuro (ainda sem implementação)
 ├─ ASSETS.md                      Origem e licença de cada asset

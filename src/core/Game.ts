@@ -3,7 +3,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Ball } from "../ball/Ball";
 import { TeamAI } from "../ai/TeamAI";
-import { CameraRig } from "../camera/CameraRig";
+import { CameraRig, type CameraMode } from "../camera/CameraRig";
 import { COURT, teamSide, type TeamId } from "../config/court";
 import { BLOCK, PHYSICS, PLAYER, TEMPO, type Difficulty, type Tempo } from "../config/gameplay";
 import { Court } from "../court/Court";
@@ -17,13 +17,16 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, isBusy, isDown, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, bodyYAt, contactPreview, gradeTiming, KIND_HEIGHT, peitoJump, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkSoon, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
+import { ballInReach, bodyYAt, contactPreview, gradeTiming, KIND_HEIGHT, OMBRADA_H, PEITADA_H, peitoJump, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkSoon, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { positionAt, predictAtHeight, predictLanding, type Vec3Like } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
 import { Arena } from "../court/Arena";
 import { Footprints } from "../render/Footprints";
-import type { InputSource } from "../input/InputState";
+import type { ButtonPanel, InputSource, RawInput } from "../input/InputState";
+import { forceGrade } from "../player/Force";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Hud } from "../ui/Hud";
 import { canFullscreen } from "../ui/MobileFixes";
 import { enterFullscreenLandscape } from "../ui/Overlays";
@@ -69,6 +72,8 @@ export interface MatchOptions {
   help: boolean;
   /** Só assistir: a CPU joga pelas duas duplas. */
   watch: boolean;
+  /** Câmera do começo da partida (o botão 🎥 troca durante o jogo). */
+  camera?: CameraMode;
 }
 
 /**
@@ -213,7 +218,7 @@ export class Game {
     this.updateNames();
     this.rules.start(opts.target, 0, opts.sets);
     this.footprints.clear();
-    this.cameraRig.snap();
+    this.cameraRig.setMode(opts.camera ?? "panoramica");
     this.setPlaying(true);
   }
 
@@ -325,7 +330,7 @@ export class Game {
     for (const p of this.players) {
       const side = teamSide(p.team);
       p.vx = p.vy = p.vz = 0; p.y = 0; p.onGround = true;
-      p.pendingAction = null; p.pendingKind = null; p.locked = false;
+      p.pendingAction = null; p.pendingKind = null; p.pendingPower = null; p.locked = false;
       setAnim(p, "idle");
       if (p.team === team && p.slot === slot) {
         p.x = spot.x; p.z = spot.z; p.locked = true;
@@ -358,6 +363,16 @@ export class Game {
       this.manualSwitchLock = true;
     }
     this.autoSwitch();
+    // O toque armado pela barra vai junto com o controle: o jogador que você deixou não fica com ele.
+    if (this.controlledId !== this.lastControlled) {
+      const prev = this.players[this.lastControlled];
+      if (prev && prev.pendingPower !== null) { prev.pendingAction = null; prev.pendingKind = null; prev.pendingPower = null; }
+      this.lastControlled = this.controlledId;
+    }
+
+    // Botões da fase da jogada (recepção/levantada, ataque ou saque) e barra de força.
+    this.updatePanel();
+    this.filterCharge(raw);
 
     // Comando do jogador humano
     const human = this.commands.get(this.controlledId)!;
@@ -389,6 +404,7 @@ export class Game {
 
     this.syncViews(dt);
     this.cameraUpdate(dt);
+    this.updateForceMeter(raw);
     this.trackPerformance(dt);
     this.hud.update(this.rules.snapshot(), dt, this.fpsAvg, this.quality.level);
   }
@@ -599,8 +615,10 @@ export class Game {
     }
     for (const p of this.players) {
       if (!p.pendingAction || p.cooldown > 0 || isBusy(p)) continue;
-      // Golpe escolhido nos botões de ataque (null = automático, pela altura da bola).
-      const kind = p.pendingAction === "attack" ? p.pendingKind : null;
+      // Toque/golpe escolhido nos botões (null = automático, pela altura da bola) e força da barra.
+      const kind = p.pendingAction === "pingo" ? null : p.pendingKind;
+      const power = p.pendingAction === "pingo" ? null : p.pendingPower;
+      const isAttack = p.pendingAction === "attack";
       // O botão fica valendo enquanto espera a hora do golpe (sem contar como "cedo").
       const hold = () => { p.pendingTime = Math.max(p.pendingTime, 0.05); p.pressAge = 0; };
       const canShark = p.pendingAction === "attack" && (kind === null || kind === "shark");
@@ -611,28 +629,29 @@ export class Game {
       // ATAQUE do humano apertado antes da hora com a levantada alta perto da rede: fica valendo
       // até a janela do shark abrir.
       if (!shark && isHumanP && canShark && sharkSoon(p, now, bv)) { hold(); continue; }
-      // PEITO no chão: pula sozinho na hora certa (o ataque sai no ar, como peitada).
-      if (kind === "peito" && p.onGround) {
-        const j = peitoJump(p, now, bv);
+      // Ataque de PEITO ou OMBRO no chão: pula sozinho na hora certa (o golpe sai no ar, na rede).
+      if (isAttack && (kind === "peito" || kind === "ombro") && p.onGround) {
+        const j = peitoJump(p, now, bv, kind === "ombro" ? OMBRADA_H : PEITADA_H);
         if (j?.now) {
           // o ataque fica valendo até o peito chegar na bola (perto do alto do pulo), e o corpo já sobe
           // na pose da peitada (braços abertos, longe da bola)
           p.vy = PLAYER.jumpVelocity; p.onGround = false;
           p.pendingTime = Math.max(p.pendingTime, PLAYER.jumpVelocity / PHYSICS.gravity + 0.3); p.pressAge = 0;
-          setAnim(p, "peitada", j.t);
+          setAnim(p, kind === "ombro" ? "ombrada" : "peitada", j.t);
           continue;
         }
         if (j) { hold(); continue; }
       }
       const rel = shark ? shark.at.y : ballInReach(at(p), ball);
       if (rel === null) continue;
-      // CHAPA e PEITO esperam a bola descer até o pé / o peito (no ar, o peito perto do alto do pulo).
+      // CHAPA, PEITO e OMBRO esperam a bola descer até o pé / o peito / o ombro (no ar, perto do alto do pulo).
       if (!shark && bv.y < 0 && ((kind === "chapa" && p.onGround && rel > KIND_HEIGHT.chapaMax)
-        || (kind === "peito" && rel > (p.onGround ? KIND_HEIGHT.peitoGroundMax : KIND_HEIGHT.peitoAirMax)))) { hold(); continue; }
+        || (kind === "peito" && rel > (p.onGround ? KIND_HEIGHT.peitoGroundMax : KIND_HEIGHT.peitoAirMax))
+        || (kind === "ombro" && rel > (p.onGround ? KIND_HEIGHT.ombroGroundMax : KIND_HEIGHT.ombroAirMax)))) { hold(); continue; }
       const hitBall = shark ? shark.at : ball;
 
       const action = p.pendingAction;
-      p.pendingAction = null;
+      p.pendingAction = null; p.pendingKind = null; p.pendingPower = null;
       p.cooldown = PLAYER.actionCooldown;
       const before = this.rules.touchesBefore(p.team);
       const legal = this.rules.onTouch(p.id, p.team);
@@ -645,10 +664,14 @@ export class Game {
       // Timing: o humano é avaliado pelo momento do botão; a IA, por sorte + dificuldade.
       let timing: { grade: TimingGrade; quality: number };
       if (isHuman) {
-        // PEITO no ar: o botão foi apertado antes do pulo (que o jogo fez na hora certa)
-        if (kind === "peito" && !p.onGround) p.pressAge = Math.min(p.pressAge, 0.1);
+        // PEITO/OMBRO no ar: o botão foi apertado antes do pulo (que o jogo fez na hora certa)
+        if ((kind === "peito" || kind === "ombro") && !p.onGround) p.pressAge = Math.min(p.pressAge, 0.1);
         const lateTime = shark ? 0 : p.reachTime;
-        timing = gradeTiming(p.pressAge, lateTime, Math.hypot(hitBall.x - p.x, hitBall.z - p.z) * (shark ? 0.6 : 1));
+        // Com a barra, a nota é a força (o toque espera a bola); apertado com a bola já passando = atrasado.
+        timing = power !== null && lateTime <= 0.12 ? forceGrade(power)
+          : gradeTiming(p.pressAge, lateTime, Math.hypot(hitBall.x - p.x, hitBall.z - p.z) * (shark ? 0.6 : 1));
+        // Toque saiu com o botão ainda apertado: esse aperto acabou (a barra trava aqui).
+        if (this.heldCharge) { this.usedCharge = this.heldCharge.id; this.hud.force(power ?? this.heldCharge.power, true); this.heldCharge = null; }
       } else {
         const q = Math.max(0.2, Math.min(1, 1 - this.rng() * 0.45 * this.ais[p.team].errorScale));
         timing = { grade: q >= 0.82 ? "perfeito" : "bom", quality: q };
@@ -665,6 +688,7 @@ export class Game {
         tempo: this.tempo,
         shark: !!shark,
         kind: kind === "shark" ? null : kind,
+        power,
       });
       // O golpe começa agora (preparo) e a bola sai no contato, conduzida até a parte do corpo.
       let lead = shark ? shark.lead : leadNow;
@@ -681,7 +705,7 @@ export class Game {
         cue = Math.max(0, lead - 0.22);
       } else {
         // Distância da bola ao corpo no contato de cada golpe (o pé da chapa encontra a bola ~0,9 m à frente).
-        const reachAhead = { touch_pe: 0.9, kick: 0.9, touch_coxa: 0.33, touch_peito: 0.27, peitada: 0.26, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
+        const reachAhead = { touch_pe: 0.9, kick: 0.9, touch_coxa: 0.33, touch_peito: 0.27, touch_ombro: 0.25, peitada: 0.26, ombrada: 0.25, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
         let dx = ball.x - p.x, dz = ball.z - p.z;
         const dl = Math.hypot(dx, dz);
         if (dl < 1e-3) { dx = Math.sin(p.facing); dz = Math.cos(p.facing); } else { dx /= dl; dz /= dl; }
@@ -755,6 +779,53 @@ export class Game {
       this.aimAttack.hide();
       this.aimPingo.hide();
     }
+  }
+
+  /** Botões que aparecem agora. */
+  private panel: ButtonPanel = "toque";
+  /** Jogador controlado no quadro anterior. */
+  private lastControlled = 0;
+  /** Aperto do botão de toque/golpe que já virou toque (segurado até a bola chegar): não vale de novo. */
+  private usedCharge: number | null = null;
+  /** Aperto sendo segurado neste quadro (id), para marcar como usado se o toque sair. */
+  private heldCharge: { id: number; power: number } | null = null;
+
+  /**
+   * Recepção e levantada: OMBRO, CABEÇA, CHAPA e PEITO. Depois de dois toques da sua dupla: ATAQUE
+   * (OMBRO, CABEÇA e SHARK). No seu saque: só SACAR.
+   */
+  private updatePanel(): void {
+    const r = this.rules;
+    const ourServe = r.phase === "saque" && r.servingTeam === 0;
+    const next: ButtonPanel = ourServe ? "saque"
+      : r.phase === "jogo" && r.touchTeam === 0 && r.touches === 2 ? "ataque" : "toque";
+    if (next === this.panel) return;
+    this.panel = next;
+    this.input.setPanel(next);
+  }
+
+  /** O aperto que já virou toque não arma outro (nem no parceiro, quando o controle troca). */
+  private filterCharge(raw: RawInput): void {
+    if (this.usedCharge !== null) {
+      if (raw.charge?.id === this.usedCharge) raw.charge = null;
+      if (raw.pick?.id === this.usedCharge) raw.pick = null;
+    }
+    this.heldCharge = raw.charge ? { id: raw.charge.id, power: raw.charge.power } : null;
+  }
+
+  /** Barra de força ao lado do jogador controlado: sobe com o botão apertado e mostra onde travou. */
+  private updateForceMeter(raw: RawInput): void {
+    const shown = this.heldCharge ?? (raw.pick ? { id: raw.pick.id, power: raw.pick.power } : null);
+    if (!shown) { this.hud.force(null); return; }
+    const p = this.players[this.controlledId];
+    const canvas = this.engine.getRenderingCanvas();
+    const rect = canvas?.getBoundingClientRect();
+    let sx = 0.6, sy = 0.5;
+    if (rect && this.scene.activeCamera) {
+      const v = Vector3.Project(new Vector3(p.x, p.y, p.z), Matrix.IdentityReadOnly, this.scene.getTransformMatrix(), new Viewport(0, 0, 1, 1));
+      if (v.z > 0 && v.z < 1) { sx = v.x; sy = v.y; }
+    }
+    this.hud.force(shown.power, !this.heldCharge, rect ? rect.left + sx * rect.width : 0, rect ? rect.top + sy * rect.height : 0);
   }
 
   /** Controle troca para o jogador da sua dupla mais perto de onde a bola vai chegar. */

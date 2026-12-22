@@ -15,11 +15,17 @@ const FOLLOW_MAX = 2;
 const FAR_LINE = { x: 9.4, z: 4.6 };
 const NEAR_LINE_Z = -4.7;
 
-export type CameraMode = "terceira" | "panoramica";
+export type CameraMode = "costas" | "panoramica";
+
+/**
+ * Câmera de costas: alta, atrás da linha de fundo da sua dupla, olhando para a rede; a quadra inteira
+ * aparece, com a sua dupla embaixo e os adversários lá no fundo.
+ */
+const BACK = { behind: 4.2, height: 7.2, lookPastNet: 0.6 };
 
 /**
  * Duas câmeras alternáveis:
- *  - terceira pessoa: atrás do jogador controlado, olhando para a rede;
+ *  - de costas: alta, atrás da sua dupla, olhando para a rede (acompanha um pouco o jogador e a bola);
  *  - panorâmica: vista lateral elevada, estilo transmissão de TV.
  * Uma só câmera física, que interpola suavemente entre os enquadramentos.
  */
@@ -41,22 +47,21 @@ export class CameraRig {
   }
 
   toggle(): CameraMode {
-    this.mode = this.mode === "terceira" ? "panoramica" : "terceira";
+    this.mode = this.mode === "costas" ? "panoramica" : "costas";
     return this.mode;
   }
 
   update(dt: number, team: TeamId, player: Vec3Like, ball: Vec3Like, aspect: number): void {
     const side = teamSide(team); // -1 time A
-    if (this.mode === "terceira") {
-      // Atrás do jogador, um pouco acima; acompanha parte do movimento da bola.
-      const back = aspect < 1.5 ? 7 : 6;
-      this.desiredPos.set(player.x + side * back, 3.4, player.z * 0.8 + ball.z * 0.1);
-      this.desiredLook.set(
-        player.x * 0.45 + ball.x * 0.25 - side * 3,
-        1.3 + Math.min(ball.y, 6) * 0.12,
-        player.z * 0.45 + ball.z * 0.35,
-      );
-      this.camera.fov = 0.95;
+    if (this.mode === "costas") {
+      // Atrás da linha de fundo, alta; anda um pouco para os lados com o jogador e a bola.
+      const narrow = aspect < 1.6;
+      const followZ = clamp(player.z * 0.35 + ball.z * 0.2, -2.4, 2.4);
+      const followX = clamp((player.x - side * 4.5) * 0.25, -1.2, 1.2);
+      const behind = BACK.behind + (narrow ? 1.2 : 0);
+      this.desiredPos.set(side * (9 + behind) + followX, BACK.height + (narrow ? 0.8 : 0), followZ);
+      this.desiredLook.set(-side * BACK.lookPastNet + followX * 0.5, 0, followZ * 0.6);
+      this.camera.fov = narrow ? 0.95 : 0.85;
     } else {
       // Visão de transmissão: alta, lateral, com a quadra inteira e os 4 jogadores na tela.
       // Acompanha um pouco a bola no comprimento, sem perder a quadra de vista.
@@ -121,7 +126,15 @@ export class CameraRig {
     return { x: dx / len, z: dz / len };
   }
 
+  /** Câmera do começo da partida (a escolhida nas opções). */
+  setMode(mode: CameraMode): void {
+    this.mode = mode;
+    this.first = true;
+  }
+
   snap(): void {
     this.first = true;
   }
 }
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

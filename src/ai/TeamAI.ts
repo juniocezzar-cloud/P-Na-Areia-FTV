@@ -49,6 +49,8 @@ export class TeamAI {
   private blockErr: number | null = null;
   /** Golpe escolhido para este ataque (se a levantada permitir): shark, peitada ou o normal. */
   private attackStyle: "shark" | "peitada" | "normal" = "normal";
+  /** No ataque no pulo perto da rede: de peito ou de ombro. */
+  private airKind: "peito" | "ombro" = "peito";
 
   constructor(public team: TeamId, private difficulty: Difficulty, private rng: () => number) {
     this.level = AI_LEVELS[difficulty];
@@ -82,6 +84,7 @@ export class TeamAI {
       const r = this.rng();
       this.attackStyle = r < SHARK_CHANCE[this.difficulty] ? "shark"
         : r < SHARK_CHANCE[this.difficulty] + PEITADA_CHANCE[this.difficulty] ? "peitada" : "normal";
+      this.airKind = this.rng() < 0.5 ? "ombro" : "peito";
     }
     this.reactionTimer -= dt;
 
@@ -90,7 +93,7 @@ export class TeamAI {
       const cmd = out.get(p.id)!;
       cmd.moveX = cmd.moveZ = 0;
       cmd.jump = cmd.touch = cmd.attack = cmd.pingo = false;
-      cmd.attackKind = null;
+      cmd.kind = null; cmd.power = null; cmd.charging = null;
     }
 
     if (rules.phase === "saque") {
@@ -151,7 +154,11 @@ export class TeamAI {
             const d = this.chooseAim(opponents);
             this.decisions.set(p.id, d);
             if (d.kind === "pingo") cmd.pingo = true;
-            else cmd.attack = true;
+            else {
+              cmd.attack = true;
+              // no pulo (peitada): às vezes de ombro
+              if (!p.onGround && this.attackStyle === "peitada") cmd.kind = this.airKind;
+            }
           } else {
             this.decisions.set(p.id, { aimZ: (this.rng() * 2 - 1) * 0.6, aimDepth: 0.6, kind: "attack" });
             cmd.touch = true;

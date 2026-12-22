@@ -22,6 +22,8 @@ const TURN_STEP_MIN = 0.8;
 const FALL_SIDE_TIME = 0.8;
 const FALL_FRONT_TIME = 1.2;
 const GETUP_TIME = 1.15;
+/** Toque escolhido com a barra: quanto tempo (s) ele espera a bola depois de soltar o botão. */
+const ARMED_TIME = 1.1;
 
 /**
  * @param look ponto que o jogador acompanha quando está parado (a bola).
@@ -32,12 +34,20 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   if (s.pendingAction) {
     s.pendingTime -= dt;
     s.pressAge += dt;
-    if (s.pendingTime <= 0) { s.pendingAction = null; s.pendingKind = null; }
+    if (s.pendingTime <= 0) { s.pendingAction = null; s.pendingKind = null; s.pendingPower = null; }
   }
   const pressed = cmd.attack ? "attack" : cmd.pingo ? "pingo" : cmd.touch ? "touch" : null;
   if (pressed) {
-    s.pendingAction = pressed; s.pendingTime = PLAYER.actionBuffer; s.pressAge = 0;
-    s.pendingKind = pressed === "attack" ? cmd.attackKind ?? null : null;
+    s.pendingAction = pressed; s.pressAge = 0;
+    s.pendingKind = pressed === "pingo" ? null : cmd.kind ?? null;
+    s.pendingPower = pressed === "pingo" ? null : cmd.power ?? null;
+    // Toque escolhido com a barra de força: fica armado até a bola chegar (a força já está travada).
+    s.pendingTime = s.pendingPower !== null ? ARMED_TIME : PLAYER.actionBuffer;
+  } else if (cmd.charging) {
+    // Botão ainda apertado: a ação fica armada com a força do momento (sai sozinha se a bola chegar).
+    const c = cmd.charging;
+    s.pendingAction = c.action; s.pendingKind = c.kind; s.pendingPower = c.power;
+    s.pendingTime = Math.max(s.pendingTime, ARMED_TIME); s.pressAge = 0;
   }
 
   // Movimento horizontal com aceleração
@@ -103,8 +113,8 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   } else if (s.anim === "fall_side" && s.animTime > FALL_SIDE_TIME) { s.anim = "getup"; s.animTime = 0; }
   const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" ? 0.62 : s.anim.startsWith("touch_") ? 0.6
     : s.anim === "celebrate" ? 0.45 : s.anim === "shark" || s.anim === "fall_side" ? Infinity
-    // peitada: o corpo fica na pose até voltar para a areia
-    : s.anim === "peitada" ? (s.onGround ? 0.12 : Infinity)
+    // peitada/ombrada: o corpo fica na pose até voltar para a areia
+    : s.anim === "peitada" || s.anim === "ombrada" ? (s.onGround ? 0.12 : Infinity)
     : s.anim === "fall_front" ? FALL_FRONT_TIME : s.anim === "getup" ? GETUP_TIME : 0;
   if (s.animTime > hold) {
     const moving = speed > (s.anim === "run" || s.anim === "run_back" || wasStrafe ? 0.6 : 0.8);

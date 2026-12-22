@@ -1,8 +1,9 @@
 import type { MatchSnapshot } from "../match/MatchRules";
 import type { TimingGrade } from "../player/Skills";
+import { FORCE, forceZone } from "../player/Force";
 
 const GRADE_TEXT: Record<TimingGrade, string> = {
-  perfeito: "PERFEITO!", bom: "BOM", cedo: "CEDO", atrasado: "ATRASADO",
+  perfeito: "PERFEITO!", bom: "BOM", cedo: "CEDO", atrasado: "ATRASADO", fraco: "FRACO", forte: "ESTOUROU",
 };
 
 /** Placar, toques de cada dupla, nome dos golpes, nota do timing e botões do topo. */
@@ -18,6 +19,10 @@ export class Hud {
   private fpsEl: HTMLDivElement;
   private powerEl: HTMLDivElement;
   private needleEl: HTMLDivElement;
+  private forceEl: HTMLDivElement;
+  private forceFill: HTMLDivElement;
+  private forcePct: HTMLDivElement;
+  private forceTimer = 0;
   private toastTimer = 0;
   private lastMeta = "";
   private shotTimer = 0;
@@ -48,6 +53,14 @@ export class Hud {
         <div class="power-bar"><div class="power-out"></div><div class="power-needle"></div></div>
         <div class="power-ends"><span>curto</span><span>meio</span><span>fundo</span></div>
       </div>
+      <div class="force hidden">
+        <div class="force-pct">0%</div>
+        <div class="force-bar">
+          <div class="force-zone over"></div><div class="force-zone good"></div><div class="force-zone weak"></div>
+          <div class="force-fill"></div>
+        </div>
+        <div class="force-tags"><span>ESTOURA</span><span>BOM</span><span>FRACO</span></div>
+      </div>
       <div class="toast" style="opacity:0"></div>
       <div class="fps"></div>`;
     parent.appendChild(this.el);
@@ -61,6 +74,19 @@ export class Hud {
     this.fpsEl = this.el.querySelector(".fps")!;
     this.powerEl = this.el.querySelector(".power")!;
     this.needleEl = this.el.querySelector(".power-needle")!;
+    this.forceEl = this.el.querySelector(".force")!;
+    this.forceFill = this.el.querySelector(".force-fill")!;
+    this.forcePct = this.el.querySelector(".force-pct")!;
+    // faixas da barra na escala dela (0 a FORCE.cap)
+    const pc = (v: number) => `${(v / FORCE.cap * 100).toFixed(1)}%`;
+    const zones = this.el.querySelectorAll<HTMLElement>(".force-zone");
+    zones[0].style.bottom = pc(FORCE.max); zones[0].style.top = "0";
+    zones[1].style.bottom = pc(FORCE.min); zones[1].style.height = pc(FORCE.max - FORCE.min);
+    zones[2].style.bottom = "0"; zones[2].style.height = pc(FORCE.min);
+    const tags = this.el.querySelectorAll<HTMLElement>(".force-tags span");
+    tags[0].style.bottom = pc((FORCE.max + FORCE.cap) / 2);
+    tags[1].style.bottom = pc((FORCE.min + FORCE.max) / 2);
+    tags[2].style.bottom = pc(FORCE.min / 2);
     this.el.querySelector("[data-cam]")!.addEventListener("click", (e) => { (e.currentTarget as HTMLElement).blur(); onCamera(); });
     this.el.querySelector("[data-pause]")!.addEventListener("click", onPause);
     const full = this.el.querySelector<HTMLButtonElement>("[data-full]")!;
@@ -88,6 +114,35 @@ export class Hud {
     this.toastTimer = fade(this.toastEl, this.toastTimer, dt);
     this.shotTimer = fade(this.shotEl, this.shotTimer, dt);
     this.gradeTimer = fade(this.gradeEl, this.gradeTimer, dt);
+    if (this.forceTimer > 0) {
+      this.forceTimer -= dt;
+      if (this.forceTimer <= 0) this.forceEl.classList.add("hidden");
+    }
+  }
+
+  /**
+   * Barra de força ao lado do jogador. `power` null: some (se não estiver mostrando onde travou);
+   * `locked`: o botão foi solto (ou o toque saiu) e a barra fica parada um instante nessa força.
+   * x/y: posição na tela (px) dos pés do jogador; sem ela, fica onde estava.
+   */
+  force(power: number | null, locked = false, x?: number, y?: number): void {
+    if (power === null) {
+      if (this.forceTimer <= 0) this.forceEl.classList.add("hidden");
+      return;
+    }
+    if (!locked && this.forceTimer > 0 && this.forceEl.classList.contains("locked")) this.forceTimer = 0;
+    const zone = forceZone(power);
+    this.forceEl.className = `force ${zone}${locked ? " locked" : ""}`;
+    this.forceFill.style.height = `${(Math.min(power, FORCE.cap) / FORCE.cap * 100).toFixed(1)}%`;
+    this.forcePct.textContent = `${Math.round(power * 100)}%${locked && zone === "bom" ? " ✓" : ""}`;
+    if (x !== undefined && y !== undefined && (x || y)) {
+      // à direita do jogador, sem sair da tela
+      const w = window.innerWidth, h = window.innerHeight;
+      // (x, y) = pés do jogador: a barra fica em pé ao lado dele, com a base na altura dos pés
+      this.forceEl.style.left = `${Math.max(8, Math.min(w - 76, x + 26))}px`;
+      this.forceEl.style.top = `${Math.max(66, Math.min(h - 130, y - 118))}px`;
+    }
+    if (locked) this.forceTimer = 0.8;
   }
 
   /** Mensagem grande no meio (pontos, faltas). */

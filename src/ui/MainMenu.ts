@@ -36,7 +36,7 @@ export class MainMenu {
       </div>
       <div class="now-playing hidden" data-np></div>
       ${showIosTip ? `<p class="tip">📲 Tela cheia no iPhone: <b>Compartilhar</b> ⬆️ → <b>Adicionar à Tela de Início</b>, e abra pelo ícone.</p>` : ""}
-      <p class="small keys">Computador: WASD/setas movem, Espaço pula, J toque, K ataque (1 chapa, 2 shark, 3 peito, 4 cabeça), L pingo, Q troca, C câmera, P pausa.</p>`;
+      <p class="small keys">Computador: WASD/setas movem, Espaço pula, 1 a 4 = botões da fase (segure e solte no verde), J/K toque e ataque automáticos, L pingo, Q troca, C câmera, P pausa.</p>`;
     parent.appendChild(this.el);
     this.info = this.el.querySelector("[data-info]")!;
     this.el.querySelector("[data-start]")!.addEventListener("click", handlers.play);
@@ -86,10 +86,11 @@ export class OptionsScreen {
       ["Uniforme da sua dupla", uni("myUniform")],
       ["Uniforme dos adversários", uni("oppUniform")],
       ["Você controla", [{ k: "control", v: "auto", label: "Troca automática" }, { k: "control", v: "esquerda", label: "Lado esquerdo" }, { k: "control", v: "direita", label: "Lado direito" }]],
+      ["Câmera", [{ k: "camera", v: "panoramica", label: "Panorâmica (de lado)" }, { k: "camera", v: "costas", label: "De costas (atrás da sua dupla)" }]],
       ["Ajuda de posicionamento (alvo da bola)", [{ k: "help", v: "true", label: "Ligada" }, { k: "help", v: "false", label: "Desligada" }]],
       ...(isTouch ? [
         ["Analógico no celular", [{ k: "joystick", v: "flutuante", label: "Flutuante (onde tocar)" }, { k: "joystick", v: "fixo", label: "Fixo" }]],
-        ["Botões de ataque", [{ k: "attackButtons", v: "separados", label: "Chapa, Shark, Peito e Cabeça" }, { k: "attackButtons", v: "um", label: "Um só (ATAQUE automático)" }]],
+        ["Botões", [{ k: "attackButtons", v: "fase", label: "Por fase: escolhe o toque + força" }, { k: "attackButtons", v: "simples", label: "Simples (TOQUE e ATAQUE automáticos)" }]],
         ["Tamanho dos botões", [{ k: "buttons", v: "pequeno", label: "Pequeno" }, { k: "buttons", v: "normal", label: "Normal" }, { k: "buttons", v: "grande", label: "Grande" }, { k: "buttons", v: "enorme", label: "Enorme" }]],
       ] as Array<[string, Choice[]]> : []),
       ["Efeitos sonoros (bola, apito, torcida)", [{ k: "sfx", v: "true", label: "Ligados" }, { k: "sfx", v: "false", label: "Desligados" }]],

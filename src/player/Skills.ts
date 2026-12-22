@@ -2,17 +2,18 @@ import { COURT, teamSide, type TeamId } from "../config/court";
 import { BALL, BODY_PARTS, PHYSICS, PLAYER, TEMPO, TOUCH_LEAD, type Tempo } from "../config/gameplay";
 import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
 import { isBusy, type AttackKind, type BodyPart, type PlayerAction, type PlayerAnim, type PlayerState } from "./PlayerState";
+import { FORCE, forceAttack, forceScale } from "./Force";
 import { SHARK_AIM_TURN, SHARK_CLIP, SHARK_FOOT, SHARK_SIDE_ANGLE, sharkContactTime, sharkFootAt } from "./SharkTiming";
 
 /**
  * Fundamentos e golpes do futevôlei como funções puras: dado o jogador, a bola e o
  * contexto da jogada, decide a parte do corpo, o golpe e a velocidade da bola.
- * Não existe toque com as mãos: só pé, coxa, peito e cabeça.
+ * Não existe toque com as mãos: só pé, coxa, peito, ombro e cabeça.
  */
 export type Fundamental = "saque" | "recepcao" | "levantada" | "passe_por_cima" | "ataque" | "pingo";
 
 /** Qualidade do tempo do toque. */
-export type TimingGrade = "perfeito" | "bom" | "cedo" | "atrasado";
+export type TimingGrade = "perfeito" | "bom" | "cedo" | "atrasado" | "fraco" | "forte";
 
 export interface TouchContext {
   /** Quantos toques a dupla já deu ANTES deste (0, 1 ou 2). */
@@ -31,8 +32,10 @@ export interface TouchContext {
   tempo?: Tempo;
   /** Shark attack: salto mortal com a bola alta (o corpo sai do chão junto com o golpe). */
   shark?: boolean;
-  /** Golpe pedido no botão (chapa, peito, cabeça); sem ele, o golpe sai pela altura da bola. */
+  /** Toque/golpe pedido no botão (ombro, cabeça, chapa, peito); sem ele, sai pela altura da bola. */
   kind?: AttackKind | null;
+  /** Força da barra (null/ausente = toque na medida, sem barra). */
+  power?: number | null;
   rng: () => number;
 }
 
@@ -162,12 +165,30 @@ export function sharkStance(at: Vec3Like, target: Vec3Like, lead: number, team: 
 
 /** Peitada: altura da bola em que o peito chega nela perto do alto do pulo. */
 export const PEITADA_H = 2.3;
+/** Ataque de ombro no pulo: o ombro fica um pouco acima do peito. */
+export const OMBRADA_H = 2.4;
 
 /**
  * Alturas da bola (acima dos pés) de cada golpe escolhido no botão: a chapa espera a bola descer até
  * o pé, o peito no chão até o peito; o cabeceio só sai com a bola acima disso (senão, golpe automático).
  */
-export const KIND_HEIGHT = { chapaMax: 1.3, peitoGroundMax: 1.5, peitoAirMax: 1.55, cabecaGround: 1.2, cabecaAir: 1.4 };
+export const KIND_HEIGHT = {
+  chapaMax: 1.3, peitoGroundMax: 1.5, peitoAirMax: 1.55, ombroGroundMax: 1.62, ombroAirMax: 1.65, cabecaGround: 1.2, cabecaAir: 1.4,
+};
+
+/**
+ * Parte do corpo do toque escolhido no botão, se a altura da bola (acima dos pés) permitir;
+ * null = não dá (o toque sai pela altura da bola).
+ */
+export function chosenPart(kind: AttackKind | null | undefined, rel: number, airborne: boolean): BodyPart | null {
+  switch (kind) {
+    case "chapa": return !airborne && rel <= KIND_HEIGHT.chapaMax + 0.05 ? "pe" : null;
+    case "peito": return rel >= 0.85 && rel <= 1.65 ? "peito" : null;
+    case "ombro": return rel >= 0.95 && rel <= 1.8 ? "ombro" : null;
+    case "cabeca": return rel >= (airborne ? KIND_HEIGHT.cabecaAir : KIND_HEIGHT.cabecaGround) ? "cabeca" : null;
+    default: return null;
+  }
+}
 
 /**
  * Botão PEITO no chão: pula sozinho para o peito chegar na bola perto do alto do pulo.
@@ -175,9 +196,9 @@ export const KIND_HEIGHT = { chapaMax: 1.3, peitoGroundMax: 1.5, peitoAirMax: 1.
  * altura do peito no pulo. null = não dá para pular nessa bola (longe ou já baixa): fica no chão e faz
  * a peitada se a bola descer até o peito.
  */
-export function peitoJump(p: PlayerState, ball: Vec3Like, vel: Vec3Like): { now: boolean; t: number } | null {
+export function peitoJump(p: PlayerState, ball: Vec3Like, vel: Vec3Like, h = PEITADA_H): { now: boolean; t: number } | null {
   if (!p.onGround || p.locked || isBusy(p)) return null;
-  const hit = predictAtHeight(ball, vel, PEITADA_H);
+  const hit = predictAtHeight(ball, vel, h);
   if (!hit) return null;
   const apex = PLAYER.jumpVelocity / PHYSICS.gravity;
   const dist = Math.hypot(hit.x - p.x, hit.z - p.z);
@@ -218,7 +239,7 @@ export function gradeTiming(pressAge: number, lateTime: number, dist: number): {
 }
 
 /** Erro de precisão (em metros) de cada parte do corpo. */
-const PART_ERROR: Record<BodyPart, number> = { pe: 0.9, coxa: 0.6, peito: 0.35, cabeca: 0.5 };
+const PART_ERROR: Record<BodyPart, number> = { pe: 0.9, coxa: 0.6, peito: 0.35, ombro: 0.45, cabeca: 0.5 };
 
 /** Ponto da quadra adversária para onde um ataque/pingo iria, sem erro. */
 export function shotTarget(team: TeamId, kind: "attack" | "pingo", aimZ: number, depth: number): Vec3Like {
@@ -232,7 +253,9 @@ export function shotTarget(team: TeamId, kind: "attack" | "pingo", aimZ: number,
 export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, ctx: TouchContext): TouchResult {
   const side = teamSide(p.team);
   const rel = Math.max(0, ball.y - p.y);
-  let part = partForHeight(rel);
+  // Recepção/levantada: a parte escolhida no botão, se a altura da bola permitir.
+  let part = (action === "touch" ? chosenPart(ctx.kind, rel, !p.onGround) : null) ?? partForHeight(rel);
+  const power = ctx.power ?? null;
   const noise = () => ctx.rng() * 2 - 1;
   const tempo = ctx.tempo ?? TEMPO.normal;
   // Toque perfeito erra ~4x menos que um toque atrasado.
@@ -267,17 +290,22 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
       const k = ctx.shark ? null : ctx.kind;
       part = k === "cabeca" && rel >= (airborne ? KIND_HEIGHT.cabecaAir : KIND_HEIGHT.cabecaGround) ? "cabeca"
         : k === "peito" ? "peito"
+        : k === "ombro" && (airborne || rel >= 0.95) ? "ombro"
         : k === "chapa" && !airborne ? "pe"
         : auto;
-      const shot = part === "cabeca" ? "Cabeceio" : part === "peito" ? "Peitada" : ctx.shark ? "Shark attack" : "Chapa";
+      const shot = part === "cabeca" ? "Cabeceio" : part === "peito" ? "Peitada" : part === "ombro" ? "Ombrada" : ctx.shark ? "Shark attack" : "Chapa";
+      const fa = power === null ? null : forceAttack(power);
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
+      // Força: fraco encurta, estourou leva a bola além do ponto mirado (pode sair pelo fundo).
+      if (fa) target = { ...target, x: target.x - side * fa.extraDepth };
       const aimed = withNoise(target, err, noise);
       // Mais alto, perto da rede e bem executado = mais rápido.
       const nearNet = Math.abs(ball.x) < 3;
       // a peitada de perto da rede desce forte logo depois dela (menos que o pé do shark)
-      let flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : part === "peito" ? (nearNet ? 0.62 : 0.85)
+      let flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : part === "peito" || part === "ombro" ? (nearNet ? 0.62 : 0.85)
         : ctx.shark ? 0.66 : nearNet ? 0.78 : 0.95;
       flight *= lerp(1.2, 0.88, ctx.quality);
+      if (fa) flight *= fa.flight;
       velocity = solveByTime(ball, aimed, flight);
       spin = 6;
       const deep = ctx.aimDepth > 0.7 ? " no fundo" : "";
@@ -293,13 +321,17 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
     // Segundo toque: levantada para o parceiro, perto da rede.
     fundamental = "levantada";
     target = { x: side * 1.1, y: 2.0, z: clamp(ctx.partner.z, -3.5, 3.5) };
-    velocity = solveByApex(ball, withNoise(target, err * 0.6, noise), Math.max(ball.y + 1.2, tempo.set));
+    const f = withForce(ball, target, Math.max(ball.y + 1.2, tempo.set), power);
+    target = f.target;
+    velocity = solveByApex(ball, withNoise(target, err * 0.6, noise), f.apex);
     name = "Levantada";
   } else {
     // Primeiro toque: recepção/defesa, mandando a bola alta para o meio da própria quadra.
     fundamental = "recepcao";
     target = { x: side * 2.2, y: 1.2, z: clamp(ctx.partner.z * 0.6, -3.5, 3.5) };
-    velocity = solveByApex(ball, withNoise(target, err, noise), Math.max(ball.y + 1.4, tempo.reception));
+    const f = withForce(ball, target, Math.max(ball.y + 1.4, tempo.reception), power);
+    target = f.target;
+    velocity = solveByApex(ball, withNoise(target, err, noise), f.apex);
     name = "Recepção";
   }
 
@@ -333,7 +365,23 @@ export function planServe(team: TeamId, ball: Vec3Like, aimZ: number, errorScale
   return { fundamental: "saque", part: "pe", anim: "kick", velocity: v, spin: 3, name: "Saque", target };
 }
 
-const PART_NAME: Record<BodyPart, string> = { pe: "pé", coxa: "coxa", peito: "peito", cabeca: "cabeça" };
+const PART_NAME: Record<BodyPart, string> = { pe: "chapa", coxa: "coxa", peito: "peito", ombro: "ombro", cabeca: "cabeça" };
+
+/**
+ * Recepção/levantada com a barra de força: fraco = curta e baixa; estourou = longa e alta (a recepção
+ * pode até passar a rede). O alvo anda na linha da bola até ele; a altura muda acima do ponto do toque.
+ */
+function withForce(ball: Vec3Like, target: Vec3Like, apex: number, power: number | null): { target: Vec3Like; apex: number } {
+  if (power === null) return { target, apex };
+  const f = forceScale(power);
+  // estourou: além de longe, a bola vai para a frente (para a rede), mesmo tocada perto do alvo
+  const push = power > FORCE.max ? 3.2 * Math.pow(Math.min(1, (power - FORCE.max) / (FORCE.cap - FORCE.max)), 1.4) : 0;
+  const x = ball.x + (target.x - ball.x) * f.dist - Math.sign(target.x) * push;
+  const z = ball.z + (target.z - ball.z) * Math.min(f.dist, 1.2);
+  // passou da rede: a bola desce até a areia do outro lado
+  const crossed = Math.sign(x) !== Math.sign(target.x);
+  return { target: { x, y: crossed ? BALL.radius : target.y, z }, apex: ball.y + (apex - ball.y) * f.apex };
+}
 
 /** Paralela = a bola segue pelo mesmo lado da quadra; diagonal = cruza. */
 function direction(fromZ: number, toZ: number): string {
@@ -345,6 +393,7 @@ function direction(fromZ: number, toZ: number): string {
 function animFor(part: BodyPart, f: Fundamental, shark: boolean, airborne: boolean): PlayerAnim {
   if ((f === "ataque" || f === "pingo") && part === "pe") return shark ? "shark" : "kick";
   if (f === "ataque" && part === "peito" && airborne) return "peitada";
+  if (f === "ataque" && part === "ombro" && airborne) return "ombrada";
   return `touch_${part}` as PlayerAnim;
 }
 
