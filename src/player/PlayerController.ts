@@ -32,10 +32,13 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   if (s.pendingAction) {
     s.pendingTime -= dt;
     s.pressAge += dt;
-    if (s.pendingTime <= 0) s.pendingAction = null;
+    if (s.pendingTime <= 0) { s.pendingAction = null; s.pendingKind = null; }
   }
   const pressed = cmd.attack ? "attack" : cmd.pingo ? "pingo" : cmd.touch ? "touch" : null;
-  if (pressed) { s.pendingAction = pressed; s.pendingTime = PLAYER.actionBuffer; s.pressAge = 0; }
+  if (pressed) {
+    s.pendingAction = pressed; s.pendingTime = PLAYER.actionBuffer; s.pressAge = 0;
+    s.pendingKind = pressed === "attack" ? cmd.attackKind ?? null : null;
+  }
 
   // Movimento horizontal com aceleração
   let mx = cmd.moveX, mz = cmd.moveZ;

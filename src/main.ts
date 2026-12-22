@@ -42,6 +42,7 @@ async function boot(): Promise<void> {
   const applySettings = () => {
     game.setUniforms(settings.myUniform, settings.oppUniform);
     game.touchControls?.setLayout(settings.joystick, BUTTON_SCALE[settings.buttons]);
+    game.touchControls?.setAttackMode(settings.attackButtons);
     sound.setEnabled(settings.sfx, settings.music);
     menu.setSummary(settings);
   };

@@ -92,7 +92,7 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // momento em que o pé passa pela altura da bola (veja SharkTiming).
   shark: { group: "SharkFlip", from: SHARK_CLIP.from, to: SHARK_CLIP.to, loop: false, speed: SHARK_CLIP.speed },
   // Peitada: continua o pulo (Jumping Down) com as poses de peitada (arqueia, joelho sobe, chicote do peito).
-  peitada: { group: "Jump", from: 0.6, to: 1.4, loop: false, speed: 1 },
+  peitada: { group: "Jump", from: 0.47, to: 1.4, loop: false, speed: 1 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
@@ -322,10 +322,12 @@ export class GltfPlayerView implements PlayerView {
     const contact = anim === "shark" && clip.group === "SharkFlip" ? sharkContactTime(lead, contactY)
       : clip.heights && contactY > 0 ? contactForHeight(clip.heights, contactY, (clip.from ?? 0) + lead * clip.speed) : clip.contact;
     const fromSec = contact !== undefined ? Math.max(clip.from ?? 0, contact - lead * clip.speed) : clip.from;
+    // Peitada no meio do pulo: o pulo continua (só as poses mudam). Vinda de uma peitada que começou
+    // no pulo (botão PEITO), o preparo já está no máximo e só se acerta o momento do contato.
+    const continuing = anim === "peitada" && (prevAnim === "jump" || prevAnim === "peitada") && this.current === g && g.isPlaying;
     // tempo até o contato (as poses "no contato" se acertam por ele)
-    this.setPoses(anim, contact !== undefined && fromSec !== undefined ? (contact - fromSec) / clip.speed : lead);
-    // Peitada no meio do pulo: o pulo continua (só as poses mudam).
-    if (anim === "peitada" && prevAnim === "jump" && this.current === g && g.isPlaying) return;
+    this.setPoses(anim, contact !== undefined && fromSec !== undefined ? (contact - fromSec) / clip.speed : lead, continuing && prevAnim === "peitada");
+    if (continuing) return;
     const from = fromSec !== undefined ? fromSec * fps : g.from;
     const to = clip.to !== undefined ? Math.min(g.to, clip.to * fps) : g.to;
     if (this.current && this.current !== g) this.current.stop();
@@ -333,15 +335,21 @@ export class GltfPlayerView implements PlayerView {
     this.current = g;
   }
 
-  /** Liga as poses do golpe; `toContact` = segundos até o contato com a bola. */
-  private setPoses(anim: PlayerAnim, toContact: number): void {
+  /**
+   * Liga as poses do golpe; `toContact` = segundos até o contato com a bola.
+   * `keepPrep`: o preparo já estava no máximo (continua sem voltar a subir do zero).
+   */
+  private setPoses(anim: PlayerAnim, toContact: number, keepPrep = false): void {
     const p = POSES[anim];
     this.poseTime = 0;
-    this.poses = (p ? (Array.isArray(p) ? p : [p]) : []).map((layer) => ({
-      layer,
-      delay: layer.at === "contact" ? Math.max(0, toContact + (layer.offset ?? 0) - layer.rise) : 0,
-      hold: layer.untilContact ? Math.max(layer.hold, toContact - layer.rise) : layer.hold,
-    }));
+    this.poses = (p ? (Array.isArray(p) ? p : [p]) : []).map((layer) => {
+      const prepFull = keepPrep && layer.untilContact;
+      return {
+        layer,
+        delay: layer.at === "contact" ? Math.max(0, toContact + (layer.offset ?? 0) - layer.rise) : prepFull ? -layer.rise : 0,
+        hold: layer.untilContact ? Math.max(layer.hold, prepFull ? toContact : toContact - layer.rise) : layer.hold,
+      };
+    });
   }
 
   private applyPose(dt: number): void {

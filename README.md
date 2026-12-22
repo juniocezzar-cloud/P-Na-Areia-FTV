@@ -20,7 +20,7 @@ O menu abre por cima de uma partida CPU × CPU rodando na arena. Cartões:
   - uniforme de cada dupla (9 cores);
   - quem você controla: troca automática, lado esquerdo ou lado direito;
   - ajuda de posicionamento (alvo de onde a bola vai cair);
-  - no celular: analógico flutuante ou fixo, e o tamanho dos botões;
+  - no celular: analógico flutuante ou fixo, botões de ataque (quatro golpes ou um ATAQUE automático) e o tamanho dos botões;
   - efeitos sonoros e música do menu (ligados ou desligados);
   - horário (pôr do sol ou dia) e gráficos (automático, leve, médio, alto). Esses dois recarregam o jogo.
 
@@ -43,7 +43,8 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 | Mover | Joystick (polegar esquerdo, em qualquer ponto da metade esquerda) | WASD ou setas |
 | Pular | PULAR | Espaço |
 | Toque / passe | TOQUE | J |
-| Ataque forte | ATAQUE | K |
+| Ataque escolhido | CHAPA · SHARK · PEITO · CABEÇA | 1 · 2 · 3 · 4 |
+| Ataque automático (o jogo escolhe o golpe) | ATAQUE (em **Opções → Botões de ataque → Um só**) | K |
 | Pingo (bola curta e colocada) | PINGO | L |
 | Trocar jogador | TROCAR | Q ou Tab |
 | Trocar câmera | botão 🎥 no topo | C |
@@ -52,7 +53,14 @@ Partida 2x2: você controla a sua dupla contra a dupla da CPU. Na troca automát
 - **Não existe toque com as mãos.** O jogo escolhe a parte do corpo pela altura da bola: **pé**, **coxa**, **peito** ou **cabeça**. No toque de peito o jogador abre bem os braços, longe da bola.
 - **Alvo no chão:** um anel mostra onde a bola vai cair (laranja = sua quadra, azul = adversário). O anel de dentro fecha quando a bola está chegando.
 - **TOQUE** faz o fundamento certo para o momento: no 1º toque é a recepção, no 2º a levantada para o parceiro perto da rede, e no 3º a bola de segurança para o outro lado.
-- **Golpes para o outro lado:**
+- **Botões de ataque:** no celular o ataque tem quatro botões, um para cada golpe. Cada botão espera a bola chegar na altura do golpe (pode apertar um pouco antes):
+  - **CHAPA:** espera a bola descer até o pé e bate de chapa, sem pular.
+  - **SHARK:** salto mortal com a levantada alta perto da rede; sem bola para isso, sai o golpe automático.
+  - **PEITO:** pula sozinho na hora certa e faz a peitada no alto do pulo; já no ar (depois do PULAR), faz a peitada na hora. Apertado tarde, faz a peitada sem sair do chão.
+  - **CABEÇA:** cabeceio com a bola alta (no chão ou no pulo); com a bola baixa demais, sai o golpe automático.
+
+  Quem preferir um botão só escolhe **Opções → Botões de ataque → Um só**: o ATAQUE escolhe o golpe pela altura da bola, como na tabela abaixo.
+- **Golpes para o outro lado (ATAQUE automático):**
 
   | Golpe | Como sai |
   |---|---|

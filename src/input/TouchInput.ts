@@ -1,4 +1,8 @@
 import type { InputSource, RawInput } from "./InputState";
+import type { AttackKind } from "../player/PlayerState";
+
+/** Botões de ataque separados: cada um pede um golpe. */
+const ATTACK_BUTTONS: Array<[AttackKind, string]> = [["chapa", "CHAPA"], ["shark", "SHARK"], ["peito", "PEITO"], ["cabeca", "CABEÇA"]];
 
 /**
  * Controles touch: joystick virtual (aparece onde o polegar esquerdo encosta)
@@ -20,6 +24,11 @@ export class TouchInput implements InputSource {
    * Preferências do controle: analógico flutuante (aparece onde o polegar encosta)
    * ou fixo (sempre no mesmo lugar), e o tamanho dos botões.
    */
+  /** Ataque em quatro botões (CHAPA/SHARK/PEITO/CABEÇA) ou num só (ATAQUE: o jogo escolhe o golpe). */
+  setAttackMode(mode: "separados" | "um"): void {
+    this.el.classList.toggle("atk-um", mode === "um");
+  }
+
   setLayout(joystick: "flutuante" | "fixo", buttonScale: number): void {
     this.fixedJoy = joystick === "fixo";
     this.el.classList.toggle("joy-fixed", this.fixedJoy);
@@ -43,6 +52,7 @@ export class TouchInput implements InputSource {
         <div class="abtn jump" data-a="jump">PULAR</div>
         <div class="abtn pingo" data-a="pingo">PINGO</div>
         <div class="abtn attack" data-a="attack">ATAQUE</div>
+        ${ATTACK_BUTTONS.map(([k, label]) => `<div class="abtn atk atk-${k}" data-a="atk:${k}">${label}</div>`).join("")}
         <div class="abtn touch-btn" data-a="touch">TOQUE</div>
       </div>`;
     parent.appendChild(this.el);
@@ -120,6 +130,7 @@ export class TouchInput implements InputSource {
     out.jump ||= this.pressed.has("jump");
     out.touch ||= this.pressed.has("touch");
     out.attack ||= this.pressed.has("attack");
+    for (const [k] of ATTACK_BUTTONS) if (this.pressed.has(`atk:${k}`)) { out.attack = true; out.attackKind = k; }
     out.pingo ||= this.pressed.has("pingo");
     out.switchPlayer ||= this.pressed.has("switchPlayer");
     this.pressed.clear();

@@ -1,7 +1,7 @@
 import { COURT, teamSide, type TeamId } from "../config/court";
 import { BALL, BODY_PARTS, PHYSICS, PLAYER, TEMPO, TOUCH_LEAD, type Tempo } from "../config/gameplay";
 import { positionAt, predictAtHeight, type Vec3Like } from "../ball/BallState";
-import { isBusy, type BodyPart, type PlayerAction, type PlayerAnim, type PlayerState } from "./PlayerState";
+import { isBusy, type AttackKind, type BodyPart, type PlayerAction, type PlayerAnim, type PlayerState } from "./PlayerState";
 import { SHARK_AIM_TURN, SHARK_CLIP, SHARK_FOOT, SHARK_SIDE_ANGLE, sharkContactTime, sharkFootAt } from "./SharkTiming";
 
 /**
@@ -31,6 +31,8 @@ export interface TouchContext {
   tempo?: Tempo;
   /** Shark attack: salto mortal com a bola alta (o corpo sai do chão junto com o golpe). */
   shark?: boolean;
+  /** Golpe pedido no botão (chapa, peito, cabeça); sem ele, o golpe sai pela altura da bola. */
+  kind?: AttackKind | null;
   rng: () => number;
 }
 
@@ -158,6 +160,32 @@ export function sharkStance(at: Vec3Like, target: Vec3Like, lead: number, team: 
   return { x: at.x - Math.sin(facing) * ahead, z: at.z - Math.cos(facing) * ahead, facing };
 }
 
+/** Peitada: altura da bola em que o peito chega nela perto do alto do pulo. */
+export const PEITADA_H = 2.3;
+
+/**
+ * Alturas da bola (acima dos pés) de cada golpe escolhido no botão: a chapa espera a bola descer até
+ * o pé, o peito no chão até o peito; o cabeceio só sai com a bola acima disso (senão, golpe automático).
+ */
+export const KIND_HEIGHT = { chapaMax: 1.3, peitoGroundMax: 1.5, peitoAirMax: 1.55, cabecaGround: 1.2, cabecaAir: 1.4 };
+
+/**
+ * Botão PEITO no chão: pula sozinho para o peito chegar na bola perto do alto do pulo.
+ * `now` = pular agora (senão, ainda é cedo: a bola desce até lá); `t` = segundos até a bola chegar na
+ * altura do peito no pulo. null = não dá para pular nessa bola (longe ou já baixa): fica no chão e faz
+ * a peitada se a bola descer até o peito.
+ */
+export function peitoJump(p: PlayerState, ball: Vec3Like, vel: Vec3Like): { now: boolean; t: number } | null {
+  if (!p.onGround || p.locked || isBusy(p)) return null;
+  const hit = predictAtHeight(ball, vel, PEITADA_H);
+  if (!hit) return null;
+  const apex = PLAYER.jumpVelocity / PHYSICS.gravity;
+  const dist = Math.hypot(hit.x - p.x, hit.z - p.z);
+  if (hit.t > apex + 0.02) return dist < 3 ? { now: false, t: hit.t } : null;
+  if (hit.t < 0.22) return null;
+  return dist < 1.2 ? { now: true, t: hit.t } : null;
+}
+
 /** A bola está ao alcance do jogador? Retorna a altura relativa aos pés, ou null. */
 export function ballInReach(p: PlayerState, ball: Vec3Like): number | null {
   const dx = ball.x - p.x, dz = ball.z - p.z;
@@ -234,7 +262,13 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
       // No chão: chapa (pé até ~1,3 m) ou cabeceio. Shark: salto mortal decidido antes (ctx.shark).
       // No ar (depois do pulo): peitada, ou cabeceio se a bola estiver na altura da cabeça.
       const airborne = !p.onGround && !ctx.shark;
-      part = ctx.shark ? "pe" : airborne ? (rel >= 1.85 ? "cabeca" : "peito") : rel >= 1.3 ? "cabeca" : "pe";
+      const auto: BodyPart = ctx.shark ? "pe" : airborne ? (rel >= 1.85 ? "cabeca" : "peito") : rel >= KIND_HEIGHT.chapaMax ? "cabeca" : "pe";
+      // Golpe escolhido no botão, quando a altura da bola permite.
+      const k = ctx.shark ? null : ctx.kind;
+      part = k === "cabeca" && rel >= (airborne ? KIND_HEIGHT.cabecaAir : KIND_HEIGHT.cabecaGround) ? "cabeca"
+        : k === "peito" ? "peito"
+        : k === "chapa" && !airborne ? "pe"
+        : auto;
       const shot = part === "cabeca" ? "Cabeceio" : part === "peito" ? "Peitada" : ctx.shark ? "Shark attack" : "Chapa";
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err, noise);

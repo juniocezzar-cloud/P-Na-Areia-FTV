@@ -4,7 +4,7 @@ import { predictAtHeight, type Vec3Like } from "../ball/BallState";
 import type { MatchRules } from "../match/MatchRules";
 import type { PlayerCommand } from "../player/PlayerCommand";
 import { isDown, type PlayerState } from "../player/PlayerState";
-import { bodyYAt, contactPreview, SHARK, sharkWindow, touchLead } from "../player/Skills";
+import { bodyYAt, contactPreview, PEITADA_H, SHARK, sharkWindow, touchLead } from "../player/Skills";
 
 /**
  * IA simples de uma dupla. Produz PlayerCommand para cada jogador que ela controla
@@ -27,8 +27,7 @@ export interface AiDecision {
 /** Chance de a IA atacar de shark (ou de peitada) quando a levantada permite; o resto é chapa/cabeceio. */
 const SHARK_CHANCE: Record<Difficulty, number> = { facil: 0.4, normal: 0.5, dificil: 0.55 };
 const PEITADA_CHANCE: Record<Difficulty, number> = { facil: 0.2, normal: 0.25, dificil: 0.3 };
-/** Peitada: altura da bola em que o peito chega perto do alto do pulo, e até onde da rede. */
-const PEITADA_H = 2.3;
+/** Peitada: até onde da rede a IA tenta (a altura do contato é PEITADA_H, em Skills). */
 const PEITADA_NET = 1.8;
 
 export class TeamAI {
@@ -91,6 +90,7 @@ export class TeamAI {
       const cmd = out.get(p.id)!;
       cmd.moveX = cmd.moveZ = 0;
       cmd.jump = cmd.touch = cmd.attack = cmd.pingo = false;
+      cmd.attackKind = null;
     }
 
     if (rules.phase === "saque") {

@@ -5,6 +5,8 @@ export type BodyPart = "pe" | "coxa" | "peito" | "cabeca";
 export type PlayerAnim = "idle" | "ready" | "run" | "run_back" | "strafe_l" | "strafe_r" | "turn_l" | "turn_r" | "fall_side" | "fall_front" | "getup" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "serve" | "shark" | "peitada" | "celebrate";
 /** Ação pedida pelo jogador: toque/passe, ataque forte ou pingo (bola curta e colocada). */
 export type PlayerAction = "touch" | "attack" | "pingo";
+/** Golpe escolhido nos botões de ataque do celular (sem escolha = o jogo decide pela altura da bola). */
+export type AttackKind = "chapa" | "shark" | "peito" | "cabeca";
 
 /** Estado de um jogador como dados puros (serializável para rede). */
 export interface PlayerState {
@@ -22,6 +24,8 @@ export interface PlayerState {
   onGround: boolean;
   /** Ação guardada esperando a bola chegar ao alcance. */
   pendingAction: PlayerAction | null;
+  /** Golpe pedido junto com o ataque pendente (null = automático). */
+  pendingKind: AttackKind | null;
   pendingTime: number;
   /** Há quanto tempo o botão da ação pendente foi apertado. */
   pressAge: number;
@@ -47,7 +51,7 @@ export function createPlayerState(id: number, team: TeamId, slot: 0 | 1, name: s
     id, team, slot, name,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
     facing: team === 0 ? 0 : Math.PI, targetFacing: team === 0 ? 0 : Math.PI,
-    onGround: true, pendingAction: null, pendingTime: 0, pressAge: 0, reachTime: 0, cooldown: 0,
+    onGround: true, pendingAction: null, pendingKind: null, pendingTime: 0, pressAge: 0, reachTime: 0, cooldown: 0,
     anim: "idle", animTime: 0, animLead: 0, animContactY: 0, locked: false, ready: false, fall: "side",
   };
 }

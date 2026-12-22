@@ -1,3 +1,5 @@
+import type { AttackKind } from "./PlayerState";
+
 /**
  * Comando de um jogador em um quadro. É a ÚNICA forma de controlar um boneco:
  * teclado, touch, IA e (no futuro) a rede produzem PlayerCommand.
@@ -11,7 +13,9 @@ export interface PlayerCommand {
   jump: boolean;
   touch: boolean;
   attack: boolean;
+  /** Golpe escolhido junto com o ataque (botões CHAPA/SHARK/PEITO/CABEÇA); null = automático. */
+  attackKind: AttackKind | null;
   pingo: boolean;
 }
 
-export const emptyCommand = (): PlayerCommand => ({ moveX: 0, moveZ: 0, jump: false, touch: false, attack: false, pingo: false });
+export const emptyCommand = (): PlayerCommand => ({ moveX: 0, moveZ: 0, jump: false, touch: false, attack: false, attackKind: null, pingo: false });

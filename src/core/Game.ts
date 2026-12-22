@@ -5,7 +5,7 @@ import { Ball } from "../ball/Ball";
 import { TeamAI } from "../ai/TeamAI";
 import { CameraRig } from "../camera/CameraRig";
 import { COURT, teamSide, type TeamId } from "../config/court";
-import { BLOCK, PLAYER, TEMPO, type Difficulty, type Tempo } from "../config/gameplay";
+import { BLOCK, PHYSICS, PLAYER, TEMPO, type Difficulty, type Tempo } from "../config/gameplay";
 import { Court } from "../court/Court";
 import { InputManager } from "../input/InputManager";
 import { KeyboardInput } from "../input/KeyboardInput";
@@ -17,7 +17,7 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, isBusy, isDown, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkSoon, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
+import { ballInReach, bodyYAt, contactPreview, gradeTiming, KIND_HEIGHT, peitoJump, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkSoon, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { positionAt, predictAtHeight, predictLanding, type Vec3Like } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
@@ -325,7 +325,7 @@ export class Game {
     for (const p of this.players) {
       const side = teamSide(p.team);
       p.vx = p.vy = p.vz = 0; p.y = 0; p.onGround = true;
-      p.pendingAction = null; p.locked = false;
+      p.pendingAction = null; p.pendingKind = null; p.locked = false;
       setAnim(p, "idle");
       if (p.team === team && p.slot === slot) {
         p.x = spot.x; p.z = spot.z; p.locked = true;
@@ -599,19 +599,36 @@ export class Game {
     }
     for (const p of this.players) {
       if (!p.pendingAction || p.cooldown > 0 || isBusy(p)) continue;
+      // Golpe escolhido nos botões de ataque (null = automático, pela altura da bola).
+      const kind = p.pendingAction === "attack" ? p.pendingKind : null;
+      // O botão fica valendo enquanto espera a hora do golpe (sem contar como "cedo").
+      const hold = () => { p.pendingTime = Math.max(p.pendingTime, 0.05); p.pressAge = 0; };
+      const canShark = p.pendingAction === "attack" && (kind === null || kind === "shark");
       // Shark: ataque com a bola alta perto da rede. O salto mortal começa agora, no chão (~0,6 s antes
       // do contato), então ele é decidido pela bola mais adiante, não pelo alcance de agora.
-      const shark = p.pendingAction === "attack" ? sharkWindow(p, now, bv) : null;
+      const shark = canShark ? sharkWindow(p, now, bv) : null;
       const isHumanP = p.id === this.controlledId && p.team === 0 && !this.autoplay;
       // ATAQUE do humano apertado antes da hora com a levantada alta perto da rede: fica valendo
-      // até a janela do shark abrir (sem contar como "cedo").
-      if (!shark && isHumanP && p.pendingAction === "attack" && sharkSoon(p, now, bv)) {
-        p.pendingTime = Math.max(p.pendingTime, 0.05);
-        p.pressAge = 0;
-        continue;
+      // até a janela do shark abrir.
+      if (!shark && isHumanP && canShark && sharkSoon(p, now, bv)) { hold(); continue; }
+      // PEITO no chão: pula sozinho na hora certa (o ataque sai no ar, como peitada).
+      if (kind === "peito" && p.onGround) {
+        const j = peitoJump(p, now, bv);
+        if (j?.now) {
+          // o ataque fica valendo até o peito chegar na bola (perto do alto do pulo), e o corpo já sobe
+          // na pose da peitada (braços abertos, longe da bola)
+          p.vy = PLAYER.jumpVelocity; p.onGround = false;
+          p.pendingTime = Math.max(p.pendingTime, PLAYER.jumpVelocity / PHYSICS.gravity + 0.3); p.pressAge = 0;
+          setAnim(p, "peitada", j.t);
+          continue;
+        }
+        if (j) { hold(); continue; }
       }
       const rel = shark ? shark.at.y : ballInReach(at(p), ball);
       if (rel === null) continue;
+      // CHAPA e PEITO esperam a bola descer até o pé / o peito (no ar, o peito perto do alto do pulo).
+      if (!shark && bv.y < 0 && ((kind === "chapa" && p.onGround && rel > KIND_HEIGHT.chapaMax)
+        || (kind === "peito" && rel > (p.onGround ? KIND_HEIGHT.peitoGroundMax : KIND_HEIGHT.peitoAirMax)))) { hold(); continue; }
       const hitBall = shark ? shark.at : ball;
 
       const action = p.pendingAction;
@@ -628,6 +645,8 @@ export class Game {
       // Timing: o humano é avaliado pelo momento do botão; a IA, por sorte + dificuldade.
       let timing: { grade: TimingGrade; quality: number };
       if (isHuman) {
+        // PEITO no ar: o botão foi apertado antes do pulo (que o jogo fez na hora certa)
+        if (kind === "peito" && !p.onGround) p.pressAge = Math.min(p.pressAge, 0.1);
         const lateTime = shark ? 0 : p.reachTime;
         timing = gradeTiming(p.pressAge, lateTime, Math.hypot(hitBall.x - p.x, hitBall.z - p.z) * (shark ? 0.6 : 1));
       } else {
@@ -645,6 +664,7 @@ export class Game {
         rng: this.rng,
         tempo: this.tempo,
         shark: !!shark,
+        kind: kind === "shark" ? null : kind,
       });
       // O golpe começa agora (preparo) e a bola sai no contato, conduzida até a parte do corpo.
       let lead = shark ? shark.lead : leadNow;

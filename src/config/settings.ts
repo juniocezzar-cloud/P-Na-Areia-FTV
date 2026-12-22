@@ -41,6 +41,8 @@ export function uniformSwatch(id: UniformId): string {
 export type ControlMode = "auto" | "esquerda" | "direita";
 export type JoystickMode = "flutuante" | "fixo";
 export type ButtonSize = "pequeno" | "normal" | "grande" | "enorme";
+/** Ataque no celular: quatro botões (CHAPA/SHARK/PEITO/CABEÇA) ou um só (ATAQUE automático). */
+export type AttackButtons = "separados" | "um";
 export const BUTTON_SCALE: Record<ButtonSize, number> = { pequeno: 0.82, normal: 1, grande: 1.15, enorme: 1.3 };
 
 /** Preferências do jogador (salvas no aparelho). Gráficos e horário ficam em chaves próprias. */
@@ -55,6 +57,7 @@ export interface GameSettings {
   help: boolean;
   joystick: JoystickMode;
   buttons: ButtonSize;
+  attackButtons: AttackButtons;
   /** Efeitos (bola, apito, torcida) e música do menu. */
   sfx: boolean;
   music: boolean;
@@ -62,7 +65,7 @@ export interface GameSettings {
 
 const DEFAULTS: GameSettings = {
   target: 18, sets: 1, difficulty: "normal", myUniform: "marinho_ouro", oppUniform: "vinho_raio",
-  control: "auto", help: true, joystick: "flutuante", buttons: "normal", sfx: true, music: true,
+  control: "auto", help: true, joystick: "flutuante", buttons: "normal", attackButtons: "separados", sfx: true, music: true,
 };
 
 const KEY = "pna.settings";

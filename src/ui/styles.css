@@ -90,6 +90,16 @@ html, body {
 .abtn.pingo { width: 64px; height: 64px; right: 96px; bottom: 96px; background: rgba(150,80,200,.48); }
 .abtn.jump { width: 64px; height: 64px; right: 12px; bottom: 100px; background: rgba(27,95,174,.48); }
 .abtn.switch { width: 48px; height: 48px; right: 182px; bottom: 140px; background: rgba(0,0,0,.4); font-size: .6rem; }
+/* Ataque em quatro botões (padrão): CHAPA e CABEÇA ao lado do TOQUE, SHARK e PEITO mais à esquerda */
+.abtn.atk { width: 60px; height: 60px; font-size: .68rem; }
+.abtn.atk-chapa { right: 96px; bottom: 2px; background: rgba(214,60,50,.5); }
+.abtn.atk-cabeca { right: 96px; bottom: 70px; background: rgba(176,44,110,.5); }
+.abtn.atk-shark { right: 164px; bottom: 2px; background: rgba(232,112,20,.55); }
+.abtn.atk-peito { right: 164px; bottom: 70px; background: rgba(196,150,28,.55); }
+.touch:not(.atk-um) .abtn.attack { display: none; }
+.touch:not(.atk-um) .abtn.pingo { width: 54px; height: 54px; right: 92px; bottom: 140px; }
+.touch:not(.atk-um) .abtn.switch { right: 232px; bottom: 140px; }
+.touch.atk-um .abtn.atk { display: none; }
 
 /* Girar o celular */
 .rotate { z-index: 50; }
