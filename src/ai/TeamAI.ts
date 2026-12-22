@@ -24,8 +24,12 @@ export interface AiDecision {
   kind: "attack" | "pingo";
 }
 
-/** Chance de a IA atacar de shark quando a levantada permite. */
-const SHARK_CHANCE: Record<Difficulty, number> = { facil: 0.45, normal: 0.6, dificil: 0.72 };
+/** Chance de a IA atacar de shark (ou de peitada) quando a levantada permite; o resto é chapa/cabeceio. */
+const SHARK_CHANCE: Record<Difficulty, number> = { facil: 0.4, normal: 0.5, dificil: 0.55 };
+const PEITADA_CHANCE: Record<Difficulty, number> = { facil: 0.2, normal: 0.25, dificil: 0.3 };
+/** Peitada: altura da bola em que o peito chega perto do alto do pulo, e até onde da rede. */
+const PEITADA_H = 2.3;
+const PEITADA_NET = 1.8;
 
 export class TeamAI {
   readonly level;
@@ -44,8 +48,8 @@ export class TeamAI {
   private blockerId: number | null = null;
   /** Erro de tempo do bloqueio neste ataque (s); null = ainda não sorteado. */
   private blockErr: number | null = null;
-  /** Neste ataque a IA vai de shark (se a levantada vier alta perto da rede)? */
-  private sharkIntent = false;
+  /** Golpe escolhido para este ataque (se a levantada permitir): shark, peitada ou o normal. */
+  private attackStyle: "shark" | "peitada" | "normal" = "normal";
 
   constructor(public team: TeamId, private difficulty: Difficulty, private rng: () => number) {
     this.level = AI_LEVELS[difficulty];
@@ -76,7 +80,9 @@ export class TeamAI {
       this.willMiss = this.rng() < this.level.miss;
       this.touchHeight = this.pickTouchHeight(rules.touchTeam === this.team ? rules.touches : 0);
       this.blockErr = null;
-      this.sharkIntent = this.rng() < SHARK_CHANCE[this.difficulty];
+      const r = this.rng();
+      this.attackStyle = r < SHARK_CHANCE[this.difficulty] ? "shark"
+        : r < SHARK_CHANCE[this.difficulty] + PEITADA_CHANCE[this.difficulty] ? "peitada" : "normal";
     }
     this.reactionTimer -= dt;
 
@@ -127,7 +133,8 @@ export class TeamAI {
         const willAttack = touches >= 2;
         // Na chapa o pé encontra a bola ~0,9 m à frente do corpo: fica mais afastado.
         const standX = pred.x + side * (!willAttack && this.touchHeight < 0.8 ? 0.8 : 0.25);
-        if (willAttack && this.sharkIntent && this.trySharkAttack(p, cmd, ball, ballVel, opponents)) continue;
+        if (willAttack && this.attackStyle === "shark" && this.trySharkAttack(p, cmd, ball, ballVel, opponents)) continue;
+        if (willAttack && this.attackStyle === "peitada" && this.tryPeitadaJump(p, cmd, ball, ballVel)) continue;
         this.moveTo(p, cmd, standX, pred.z, 0.15);
 
         // Decide pelo ponto onde a bola vai estar no contato (o golpe começa antes dela chegar).
@@ -211,13 +218,32 @@ export class TeamAI {
   }
 
   /**
-   * Shark: fica embaixo de onde a bola desce a ~2,4 m perto da rede e começa o salto mortal quando
+   * Peitada: fica embaixo de onde a bola passa a ~2,3 m perto da rede e pula para o peito chegar nela
+   * perto do alto do pulo. Depois do pulo o ataque sai pelo toque normal (no ar = peitada).
+   * Retorna false quando a bola não serve (longe da rede ou já baixa): aí é chapa ou cabeceio.
+   */
+  private tryPeitadaJump(p: PlayerState, cmd: PlayerCommand, ball: Vec3Like, v: Vec3Like): boolean {
+    if (!p.onGround) return false;
+    const side = teamSide(this.team);
+    const high = predictAtHeight(ball, v, PEITADA_H);
+    const apex = PLAYER.jumpVelocity / PHYSICS.gravity;
+    if (!high || high.t < apex - 0.14 || Math.sign(high.x) !== side || Math.abs(high.x) > PEITADA_NET) return false;
+    // o peito encontra a bola um pouco à frente do corpo, de frente para a rede
+    const nx = high.x + side * 0.28;
+    this.moveTo(p, cmd, nx, high.z, 0.1);
+    if (this.reactionTimer > 0 || p.cooldown > 0 || this.willMiss) return true;
+    if (high.t <= apex + 0.02 && Math.hypot(nx - p.x, high.z - p.z) < 0.45) cmd.jump = true;
+    return true;
+  }
+
+  /**
+   * Shark: fica embaixo de onde a bola desce a ~2,2 m perto da rede e começa o salto mortal quando
    * ela entra na janela do golpe. Retorna false quando a bola não serve (baixa ou longe da rede):
    * aí o ataque é de chapa ou cabeça.
    */
   private trySharkAttack(p: PlayerState, cmd: PlayerCommand, ball: Vec3Like, v: Vec3Like, opponents: PlayerState[]): boolean {
     const side = teamSide(this.team);
-    const high = predictAtHeight(ball, v, 2.4);
+    const high = predictAtHeight(ball, v, 2.2);
     if (!high || high.t < SHARK.minLead || Math.sign(high.x) !== side || Math.abs(high.x) > SHARK.maxNetDist) return false;
     // de lado para a rede, com o pé à frente: o corpo fica um pouco mais longe da rede que a bola
     const nx = high.x + side * 0.3;
@@ -225,7 +251,7 @@ export class TeamAI {
     if (this.reactionTimer > 0 || p.cooldown > 0 || this.willMiss) return true;
     if (!sharkWindow(p, ball, v)) return true;
     const d = this.chooseAim(opponents);
-    if (d.kind === "pingo") { this.sharkIntent = false; return false; }
+    if (d.kind === "pingo") { this.attackStyle = "normal"; return false; }
     this.decisions.set(p.id, d);
     cmd.attack = true;
     return true;

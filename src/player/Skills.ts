@@ -90,9 +90,9 @@ export const SHARK = {
   maxLead: (SHARK_FOOT[SHARK_FOOT.length - 1][0] - SHARK_CLIP.from) / SHARK_CLIP.speed,
   /** Mais tarde: com menos que isso o corpo não teria tempo de girar. */
   minLead: 0.3,
-  /** Altura da bola no contato (m): o pé passa por ~1,9 a ~2,4 m (até 35 cm a mais com o "ímã"). */
+  /** Altura da bola no contato (m): o pé passa por ~1,9 a ~2,35 m (até 30 cm a mais com o "ímã"). */
   minH: 1.9,
-  maxH: 2.75,
+  maxH: 2.6,
   /** Distância horizontal até a bola que o último passo cobre. */
   reach: 1.3,
   /** Só perto da rede (m). */
@@ -124,6 +124,24 @@ export function sharkWindow(p: PlayerState, ball: Vec3Like, vel: Vec3Like): Shar
     return { lead: t, at: b };
   }
   return null;
+}
+
+/**
+ * A bola ainda vai entrar na janela do shark? (ATAQUE apertado cedo fica valendo até lá.)
+ * Ela precisa estar alta, perto da rede no nosso lado e descer perto do jogador.
+ */
+export function sharkSoon(p: PlayerState, ball: Vec3Like, vel: Vec3Like): boolean {
+  if (!p.onGround || p.locked || isBusy(p)) return false;
+  const side = teamSide(p.team);
+  for (let t = SHARK.maxLead; t <= SHARK.maxLead + 1.0; t += 0.03) {
+    if (vel.y - PHYSICS.gravity * t > 0.8) continue; // ainda subindo
+    const b = positionAt(ball, vel, t);
+    if (b.y < SHARK.minH) return false; // passou da altura do pé: não dá mais
+    if (b.y > SHARK.maxH) continue;
+    if (Math.sign(b.x) !== side || Math.abs(b.x) > SHARK.maxNetDist) return false;
+    return Math.hypot(b.x - p.x, b.z - p.z) <= SHARK.reach + 1.5;
+  }
+  return false;
 }
 
 /**
@@ -213,17 +231,18 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
       name = `Pingo${part === "cabeca" ? " de cabeça" : ""} ${direction(ball.z, target.z)}`;
     } else if (attacking) {
       fundamental = "ataque";
-      const airborne = !p.onGround || !!ctx.shark;
-      // No futevôlei o ataque é quase sempre de pé (chapa no chão, shark no ar);
-      // o cabeceio só quando a bola está alta demais para a perna.
-      // (a chapa no chão alcança até ~1,3 m; acima disso, cabeceio)
-      part = ctx.shark ? "pe" : rel >= (airborne ? 2.2 : 1.3) ? "cabeca" : "pe";
-      const shot = part === "cabeca" ? "Cabeceio" : airborne ? "Shark attack" : "Chapa";
+      // No chão: chapa (pé até ~1,3 m) ou cabeceio. Shark: salto mortal decidido antes (ctx.shark).
+      // No ar (depois do pulo): peitada, ou cabeceio se a bola estiver na altura da cabeça.
+      const airborne = !p.onGround && !ctx.shark;
+      part = ctx.shark ? "pe" : airborne ? (rel >= 1.85 ? "cabeca" : "peito") : rel >= 1.3 ? "cabeca" : "pe";
+      const shot = part === "cabeca" ? "Cabeceio" : part === "peito" ? "Peitada" : ctx.shark ? "Shark attack" : "Chapa";
       target = shotTarget(p.team, "attack", ctx.aimZ, ctx.aimDepth);
       const aimed = withNoise(target, err, noise);
       // Mais alto, perto da rede e bem executado = mais rápido.
       const nearNet = Math.abs(ball.x) < 3;
-      let flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : airborne ? 0.66 : nearNet ? 0.78 : 0.95;
+      // a peitada de perto da rede desce forte logo depois dela (menos que o pé do shark)
+      let flight = part === "cabeca" ? (nearNet && rel > 1.7 ? 0.72 : 0.9) : part === "peito" ? (nearNet ? 0.62 : 0.85)
+        : ctx.shark ? 0.66 : nearNet ? 0.78 : 0.95;
       flight *= lerp(1.2, 0.88, ctx.quality);
       velocity = solveByTime(ball, aimed, flight);
       spin = 6;
@@ -253,7 +272,7 @@ export function planTouch(p: PlayerState, ball: Vec3Like, action: PlayerAction, 
   if (fundamental === "levantada" || fundamental === "recepcao" || fundamental === "passe_por_cima") {
     name += ` de ${PART_NAME[part]}`;
   }
-  return { fundamental, part, anim: animFor(part, fundamental, !p.onGround || !!ctx.shark), velocity, spin, name, target };
+  return { fundamental, part, anim: animFor(part, fundamental, !!ctx.shark, !p.onGround), velocity, spin, name, target };
 }
 
 /** Saque: chute da bola parada na areia, por cima da rede, no fundo da quadra adversária. */
@@ -289,8 +308,9 @@ function direction(fromZ: number, toZ: number): string {
   return Math.sign(fromZ) === Math.sign(toZ) ? "na paralela" : "na diagonal";
 }
 
-function animFor(part: BodyPart, f: Fundamental, airborne: boolean): PlayerAnim {
-  if ((f === "ataque" || f === "pingo") && part === "pe") return airborne ? "shark" : "kick";
+function animFor(part: BodyPart, f: Fundamental, shark: boolean, airborne: boolean): PlayerAnim {
+  if ((f === "ataque" || f === "pingo") && part === "pe") return shark ? "shark" : "kick";
+  if (f === "ataque" && part === "peito" && airborne) return "peitada";
   return `touch_${part}` as PlayerAnim;
 }
 

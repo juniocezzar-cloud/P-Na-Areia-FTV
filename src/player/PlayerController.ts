@@ -100,6 +100,8 @@ export function updatePlayer(s: PlayerState, cmd: PlayerCommand, dt: number, spe
   } else if (s.anim === "fall_side" && s.animTime > FALL_SIDE_TIME) { s.anim = "getup"; s.animTime = 0; }
   const hold = s.anim === "serve" ? 1.1 : s.anim === "kick" ? 0.62 : s.anim.startsWith("touch_") ? 0.6
     : s.anim === "celebrate" ? 0.45 : s.anim === "shark" || s.anim === "fall_side" ? Infinity
+    // peitada: o corpo fica na pose até voltar para a areia
+    : s.anim === "peitada" ? (s.onGround ? 0.12 : Infinity)
     : s.anim === "fall_front" ? FALL_FRONT_TIME : s.anim === "getup" ? GETUP_TIME : 0;
   if (s.animTime > hold) {
     const moving = speed > (s.anim === "run" || s.anim === "run_back" || wasStrafe ? 0.6 : 0.8);

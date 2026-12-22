@@ -1,6 +1,7 @@
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Node } from "@babylonjs/core/node";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -13,6 +14,9 @@ import type { BodyPart, PlayerAnim, PlayerState } from "./PlayerState";
 import type { PlayerView, UniformLook } from "./PlayerView";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { contactForHeight, SHARK_CLIP, sharkContactTime } from "./SharkTiming";
+// Importado pelo Vite: o nome do arquivo publicado leva um hash do conteúdo, então um código novo
+// nunca carrega um boneco antigo guardado em cache (e vice-versa).
+import playerModelUrl from "../assets/models/jogador.glb?url";
 
 /** Estampas dos uniformes: carregadas uma vez e compartilhadas por todos os jogadores. */
 const kitTextures = new Map<string, Texture>();
@@ -31,11 +35,11 @@ const AXIS_X = new Vector3(1, 0, 0), AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new
 /** Ossos usados no olhar e no ponto de contato com a bola. */
 const CONTACT_BONES = ["Neck", "Head", "HeadTop_End", "Spine2", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "LeftToeBase", "RightFoot", "RightToeBase"];
 /** Golpes em que o olhar se mistura pouco com a animação. */
-const STRONG = new Set<PlayerAnim>(["kick", "shark", "serve", "celebrate"]);
+const STRONG = new Set<PlayerAnim>(["kick", "shark", "peitada", "serve", "celebrate"]);
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Arquivo do jogador: esqueleto Mixamo + corpo + animações (gerado por tools/blender/build_player_glb.py). */
-export const PLAYER_MODEL_URL = "assets/models/jogador.glb";
+export const PLAYER_MODEL_URL = playerModelUrl;
 
 /**
  * Como cada estado do jogo usa as animações do arquivo.
@@ -87,12 +91,19 @@ const CLIPS: Record<PlayerAnim, Clip> = {
   // Shark: salto mortal para trás (Run To Flip), do último passo até antes de cair; o contato vai para o
   // momento em que o pé passa pela altura da bola (veja SharkTiming).
   shark: { group: "SharkFlip", from: SHARK_CLIP.from, to: SHARK_CLIP.to, loop: false, speed: SHARK_CLIP.speed },
+  // Peitada: continua o pulo (Jumping Down) com as poses de peitada (arqueia, joelho sobe, chicote do peito).
+  peitada: { group: "Jump", from: 0.6, to: 1.4, loop: false, speed: 1 },
   celebrate: { group: "Celebrate", loop: true, speed: 1 },
 };
 /** Cabeceio no ar: continua o pulo com o movimento de cabeça do "cabeceio com pulo". */
-const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", shark: "jump", fall_side: "idle", fall_front: "idle", getup: "idle" };
+const FALLBACK: Partial<Record<PlayerAnim, PlayerAnim>> = { ready: "idle", strafe_l: "run", strafe_r: "run", turn_l: "idle", turn_r: "idle", shark: "jump", peitada: "jump", fall_side: "idle", fall_front: "idle", getup: "idle" };
 /** Corpo de cabeça para baixo, deitado ou rolando: a cabeça não acompanha a bola. */
 const NO_LOOK = new Set<PlayerAnim>(["shark", "fall_side", "fall_front", "getup"]);
+
+/** Altura do quadril em pé no modelo (m). */
+const REST_HIPS = 1.02;
+/** Fração da subida do quadril que fica (shark mais baixo que o salto mortal original). */
+const LIFT: Partial<Record<PlayerAnim, number>> = { shark: 0.5, fall_side: 0.5, fall_front: 0.5 };
 
 const AIR_HEADER: Clip = { group: "JumpHeader", from: 0.7, to: 1.5, loop: false, speed: 1.2, contact: 0.95 };
 
@@ -105,14 +116,44 @@ interface PoseLayer {
   keys: PoseKey[]; rise: number; hold: number; fall: number;
   /** Quanto o corpo afunda (m) junto com a pose (pés entram um pouco na areia). */
   sink?: number;
+  /** "contact": a subida termina no momento do contato com a bola (+ `offset` s).
+   *  Sem isso, a pose começa junto com a animação. */
+  at?: "contact";
+  offset?: number;
+  /** Pose de preparo: fica no máximo até o contato (depois volta em `fall`). */
+  untilContact?: boolean;
 }
-const POSES: Partial<Record<PlayerAnim, PoseLayer>> = {
-  // Peito: tronco arqueado para trás (peito para cima), braços para trás, olhando a bola.
+// Ângulos medidos no modelo (as rotações se somam na ordem da lista, e a ordem muda o resultado):
+// coxa em x +75 sobe o joelho para a frente e perna em x - dobra o joelho (+ estica). Braços abertos
+// na altura do ombro: primeiro z (esquerdo +, direito -) e depois y (esquerdo +, direito -).
+const POSES: Partial<Record<PlayerAnim, PoseLayer | PoseLayer[]>> = {
+  // Peito: tronco arqueado para trás (peito para cima) e braços bem abertos, longe da bola (sem mãos).
   touch_peito: {
     rise: 0.08, hold: 0.25, fall: 0.3,
     keys: [["Spine", "x", -18], ["Spine1", "x", -18], ["Spine2", "x", -14], ["Neck", "x", 12],
-      ["LeftArm", "z", -35], ["RightArm", "z", 35]],
+      ["LeftArm", "y", -50], ["RightArm", "y", 50], ["LeftArm", "z", 25], ["RightArm", "z", -25]],
   },
+  // Shark no contato: perna do chute esticada para cima, a outra dobrada, tronco arqueado (cabeça
+  // mais perto da areia) e braços abertos.
+  shark: {
+    at: "contact", rise: 0.22, hold: 0.1, fall: 0.25,
+    keys: [["RightLeg", "x", 50], ["LeftLeg", "x", -40], ["Spine", "x", -12], ["Spine1", "x", -10],
+      ["LeftArm", "y", -45], ["RightArm", "y", 45]],
+  },
+  peitada: [
+    // Preparo no ar: arqueia para trás, abre os braços na altura dos ombros e sobe um joelho.
+    {
+      untilContact: true, rise: 0.12, hold: 0.05, fall: 0.4,
+      keys: [["Spine", "x", -22], ["Spine1", "x", -18], ["Spine2", "x", -10], ["Neck", "x", 14],
+        ["LeftArm", "z", 80], ["RightArm", "z", -80], ["LeftArm", "y", 50], ["RightArm", "y", -50],
+        ["RightUpLeg", "x", 75], ["RightLeg", "x", -85]],
+    },
+    // Contato: o peito "chicoteia" para a frente e empurra a bola para baixo, por cima da rede.
+    {
+      at: "contact", offset: 0.02, rise: 0.07, hold: 0.06, fall: 0.25,
+      keys: [["Spine", "x", 24], ["Spine1", "x", 18], ["Neck", "x", -12]],
+    },
+  ],
   // Queda de quatro apoios: corpo mais baixo, tronco mais inclinado e braços esticados até a areia.
   fall_front: {
     rise: 0.22, hold: 0.5, fall: 0.35, sink: 0.08,
@@ -137,8 +178,15 @@ export class GltfPlayerView implements PlayerView {
   private fps = new Map<string, number>();
   private current: AnimationGroup | null = null;
   private bones = new Map<string, TransformNode>();
-  private pose: PoseLayer | null = null;
+  /** Poses somadas agora: cada uma com o atraso (s) até começar e o tempo parado no máximo. */
+  private poses: Array<{ layer: PoseLayer; delay: number; hold: number }> = [];
   private poseTime = 0;
+  /** Quanto o boneco desce (m) por causa da pose (pés na areia) e do shark mais baixo. Medido depois das
+   *  animações e aplicado em sync(), que roda depois delas no mesmo quadro (e reescreve a altura). */
+  private sinkY = 0;
+  private liftY = 0;
+  /** Depuração (medir o contato): poses sempre no máximo, mesmo com a animação parada. */
+  debugFullPose = false;
   private tmpQ = new Quaternion();
   private currentAnim: PlayerAnim | null = null;
   private ring: Mesh;
@@ -195,7 +243,8 @@ export class GltfPlayerView implements PlayerView {
     this.setColors(shirt, shorts);
 
     // Ossos usados nas poses somadas
-    const wanted = new Set([...Object.values(POSES).flatMap((p) => p!.keys.map((k) => k[0])), ...CONTACT_BONES]);
+    const layers = Object.values(POSES).flatMap((p) => (Array.isArray(p) ? p : [p!]));
+    const wanted = new Set([...layers.flatMap((p) => p.keys.map((k) => k[0])), ...CONTACT_BONES, "Hips"]);
     for (const n of model.getDescendants(false)) {
       const m = /mixamorig:(\w+)$/.exec(n.name);
       if (m && wanted.has(m[1]) && n instanceof TransformNode) this.bones.set(m[1], n);
@@ -203,6 +252,7 @@ export class GltfPlayerView implements PlayerView {
     // Depois que as animações posicionam os ossos, soma a pose do fundamento.
     scene.onAfterAnimationsObservable.add(() => {
       const dt = Math.min(0.05, scene.getEngine().getDeltaTime() / 1000);
+      this.applyLift();
       this.applyPose(dt);
       this.applyLook(dt);
     });
@@ -246,7 +296,7 @@ export class GltfPlayerView implements PlayerView {
   sync(s: PlayerState): void {
     this.root.position.set(s.x, 0, s.z);
     const model = this.root.getChildren()[0] as TransformNode;
-    model.position.y = s.y;
+    model.position.y = s.y - this.sinkY - this.liftY;
     this.root.rotation.y = s.facing;
     this.blob.scaling.setAll(Math.max(0.5, 1 - s.y));
 
@@ -263,16 +313,19 @@ export class GltfPlayerView implements PlayerView {
     // Arquivo antigo (sem as animações novas, ex.: cache): usa a mais parecida.
     const alt = FALLBACK[anim];
     if (!this.groups.has(clip.group) && alt) clip = CLIPS[alt];
-    this.pose = POSES[anim] ?? null;
-    this.poseTime = 0;
     const g = this.groups.get(clip.group);
+    const prevAnim = this.currentAnim;
     this.currentAnim = anim;
-    if (!g) return;
+    if (!g) { this.setPoses(anim, lead); return; }
     const fps = this.fps.get(clip.group) ?? 60;
     // Com o momento do contato conhecido, começa `lead` segundos antes dele (sem passar do preparo do trecho).
     const contact = anim === "shark" && clip.group === "SharkFlip" ? sharkContactTime(lead, contactY)
       : clip.heights && contactY > 0 ? contactForHeight(clip.heights, contactY, (clip.from ?? 0) + lead * clip.speed) : clip.contact;
     const fromSec = contact !== undefined ? Math.max(clip.from ?? 0, contact - lead * clip.speed) : clip.from;
+    // tempo até o contato (as poses "no contato" se acertam por ele)
+    this.setPoses(anim, contact !== undefined && fromSec !== undefined ? (contact - fromSec) / clip.speed : lead);
+    // Peitada no meio do pulo: o pulo continua (só as poses mudam).
+    if (anim === "peitada" && prevAnim === "jump" && this.current === g && g.isPlaying) return;
     const from = fromSec !== undefined ? fromSec * fps : g.from;
     const to = clip.to !== undefined ? Math.min(g.to, clip.to * fps) : g.to;
     if (this.current && this.current !== g) this.current.stop();
@@ -280,26 +333,61 @@ export class GltfPlayerView implements PlayerView {
     this.current = g;
   }
 
+  /** Liga as poses do golpe; `toContact` = segundos até o contato com a bola. */
+  private setPoses(anim: PlayerAnim, toContact: number): void {
+    const p = POSES[anim];
+    this.poseTime = 0;
+    this.poses = (p ? (Array.isArray(p) ? p : [p]) : []).map((layer) => ({
+      layer,
+      delay: layer.at === "contact" ? Math.max(0, toContact + (layer.offset ?? 0) - layer.rise) : 0,
+      hold: layer.untilContact ? Math.max(layer.hold, toContact - layer.rise) : layer.hold,
+    }));
+  }
+
   private applyPose(dt: number): void {
-    const pose = this.pose;
-    if (!pose) return;
+    this.sinkY = 0;
+    if (!this.poses.length) return;
     // Só soma enquanto a animação está rodando (ela reescreve os ossos a cada quadro);
     // com a animação parada, somar de novo acumularia a rotação.
-    if (!this.current?.isPlaying) { this.pose = null; return; }
+    if (!this.current?.isPlaying && !this.debugFullPose) { this.poses = []; return; }
     this.poseTime += Math.min(dt, 0.05);
-    const t = this.poseTime;
-    const total = pose.rise + pose.hold + pose.fall;
-    if (t >= total) { this.pose = null; return; }
     const ease = (x: number) => x * x * (3 - 2 * x);
-    const w = t < pose.rise ? ease(t / pose.rise) : t < pose.rise + pose.hold ? 1 : 1 - ease((t - pose.rise - pose.hold) / pose.fall);
-    if (pose.sink) (this.root.getChildren()[0] as TransformNode).position.y -= pose.sink * w;
-    for (const [bone, axis, deg] of pose.keys) {
-      const node = this.bones.get(bone);
-      if (!node?.rotationQuaternion) continue;
-      const a = (deg * Math.PI / 180) * w;
-      Quaternion.RotationAxisToRef(axis === "x" ? AXIS_X : axis === "y" ? AXIS_Y : AXIS_Z, a, this.tmpQ);
-      node.rotationQuaternion.multiplyInPlace(this.tmpQ);
+    let alive = false;
+    for (const { layer: pose, delay, hold } of this.poses) {
+      const t = this.poseTime - delay;
+      if (t >= pose.rise + hold + pose.fall && !this.debugFullPose) continue;
+      alive = true;
+      if (t <= 0 && !this.debugFullPose) continue;
+      const w = this.debugFullPose ? 1 : t < pose.rise ? ease(t / pose.rise) : t < pose.rise + hold ? 1 : 1 - ease((t - pose.rise - hold) / pose.fall);
+      if (pose.sink) this.sinkY += pose.sink * w;
+      for (const [bone, axis, deg] of pose.keys) {
+        const node = this.bones.get(bone);
+        if (!node?.rotationQuaternion) continue;
+        const a = (deg * Math.PI / 180) * w;
+        Quaternion.RotationAxisToRef(axis === "x" ? AXIS_X : axis === "y" ? AXIS_Y : AXIS_Z, a, this.tmpQ);
+        node.rotationQuaternion.multiplyInPlace(this.tmpQ);
+      }
     }
+    if (!alive) this.poses = [];
+  }
+
+  /**
+   * Shark mais baixo: guarda só parte da subida do quadril do salto mortal (o corpo gira mais perto
+   * da areia, com a cabeça baixa). Vale também enquanto a queda mistura com o fim do salto.
+   */
+  private applyLift(): void {
+    this.liftY = 0;
+    const keep = this.currentAnim ? LIFT[this.currentAnim] : undefined;
+    const hips = this.bones.get("Hips");
+    if (keep === undefined || !hips || (!this.current?.isPlaying && !this.debugFullPose)) return;
+    const model = this.root.getChildren()[0] as TransformNode;
+    const chain: TransformNode[] = [];
+    for (let n: Node | null = hips; n && n !== model; n = n.parent) chain.push(n as TransformNode);
+    this.root.computeWorldMatrix(true);
+    model.computeWorldMatrix(true);
+    for (let i = chain.length - 1; i >= 0; i--) chain[i].computeWorldMatrix(true);
+    const rise = hips.absolutePosition.y - model.absolutePosition.y - REST_HIPS;
+    if (rise > 0) this.liftY = rise * (1 - keep);
   }
 
   private lastAnimTime = 0;
@@ -367,8 +455,7 @@ export class GltfPlayerView implements PlayerView {
 
   /** Depuração: força uma pose (para ajustar os ângulos). */
   debugPose(anim: PlayerAnim): void {
-    this.pose = POSES[anim] ?? null;
-    this.poseTime = 0;
+    this.setPoses(anim, 0);
   }
 
   setHighlighted(on: boolean): void {

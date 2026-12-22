@@ -2,7 +2,7 @@ import type { TeamId } from "../config/court";
 import type { SharkFall } from "./SharkTiming";
 
 export type BodyPart = "pe" | "coxa" | "peito" | "cabeca";
-export type PlayerAnim = "idle" | "ready" | "run" | "run_back" | "strafe_l" | "strafe_r" | "turn_l" | "turn_r" | "fall_side" | "fall_front" | "getup" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "serve" | "shark" | "celebrate";
+export type PlayerAnim = "idle" | "ready" | "run" | "run_back" | "strafe_l" | "strafe_r" | "turn_l" | "turn_r" | "fall_side" | "fall_front" | "getup" | "jump" | "touch_pe" | "touch_coxa" | "touch_peito" | "touch_cabeca" | "kick" | "serve" | "shark" | "peitada" | "celebrate";
 /** Ação pedida pelo jogador: toque/passe, ataque forte ou pingo (bola curta e colocada). */
 export type PlayerAction = "touch" | "attack" | "pingo";
 

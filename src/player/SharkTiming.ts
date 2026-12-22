@@ -2,7 +2,9 @@
  * Tempos do shark attack (salto mortal para trás), medidos no modelo.
  * Animação base: "Run To Flip" do Mixamo (grupo SharkFlip): último passo, alavanca da perna,
  * corpo deitado no ar e, no contato, quase de cabeça para baixo com as pernas para cima.
- * O próprio arquivo sobe o quadril (o jogador não usa o pulo do jogo no shark).
+ * O próprio arquivo sobe o quadril (o jogador não usa o pulo do jogo no shark); no jogo fica só
+ * metade dessa subida (LIFT em GltfPlayerView): o corpo gira baixo, com a cabeça perto da areia,
+ * e a pose de contato estica a perna do chute para cima.
  * Usado pela animação (GltfPlayerView), pelo controle (quando cair) e pela decisão do golpe (Skills).
  */
 export const SHARK_CLIP = {
@@ -17,11 +19,11 @@ export const SHARK_CLIP = {
  * Pé que chuta ao longo do salto (corpo no chão): [tempo, altura do ponto de contato, distância
  * à frente do corpo]. O atacante fica de lado, com a frente para a rede: o corpo deita para trás
  * (a cabeça se afasta da rede) e as pernas sobem pela frente, do lado da rede; o contato é com o pé
- * ainda à frente e subindo, antes de passar por cima da cabeça.
+ * ainda à frente e subindo, com a perna esticando para cima. Medido no jogo com a subida reduzida e
+ * a pose de contato (quadril a ~1,4 m e cabeça a ~1 m da areia no contato).
  */
 export const SHARK_FOOT: Array<[number, number, number]> = [
-  [0.65, 1.86, 0.76], [0.68, 2.02, 0.72], [0.72, 2.15, 0.64], [0.75, 2.26, 0.54],
-  [0.78, 2.35, 0.41], [0.82, 2.42, 0.26],
+  [0.76, 1.93, 0.76], [0.78, 2.07, 0.63], [0.8, 2.18, 0.47], [0.82, 2.28, 0.3], [0.84, 2.33, 0.1],
 ];
 
 /**

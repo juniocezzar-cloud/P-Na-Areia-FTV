@@ -17,7 +17,7 @@ import { emptyCommand, type PlayerCommand } from "../player/PlayerCommand";
 import { faceTowards, setAnim, updatePlayer } from "../player/PlayerController";
 import { createPlayerState, isBusy, isDown, type PlayerState } from "../player/PlayerState";
 import type { PlayerView } from "../player/PlayerView";
-import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
+import { ballInReach, bodyYAt, contactPreview, gradeTiming, planServe, planTouch, relaunchFrom, serveDepth, SERVE_POWER_SAFE, sharkSoon, sharkStance, sharkWindow, shotTarget, touchLead, type TimingGrade, type TouchResult } from "../player/Skills";
 import { AimMarker, LandingMarker } from "../render/Markers";
 import { positionAt, predictAtHeight, predictLanding, type Vec3Like } from "../ball/BallState";
 import { Lighting, type TimeOfDay } from "../render/Lighting";
@@ -602,6 +602,14 @@ export class Game {
       // Shark: ataque com a bola alta perto da rede. O salto mortal começa agora, no chão (~0,6 s antes
       // do contato), então ele é decidido pela bola mais adiante, não pelo alcance de agora.
       const shark = p.pendingAction === "attack" ? sharkWindow(p, now, bv) : null;
+      const isHumanP = p.id === this.controlledId && p.team === 0 && !this.autoplay;
+      // ATAQUE do humano apertado antes da hora com a levantada alta perto da rede: fica valendo
+      // até a janela do shark abrir (sem contar como "cedo").
+      if (!shark && isHumanP && p.pendingAction === "attack" && sharkSoon(p, now, bv)) {
+        p.pendingTime = Math.max(p.pendingTime, 0.05);
+        p.pressAge = 0;
+        continue;
+      }
       const rel = shark ? shark.at.y : ballInReach(at(p), ball);
       if (rel === null) continue;
       const hitBall = shark ? shark.at : ball;
@@ -613,7 +621,7 @@ export class Game {
       const legal = this.rules.onTouch(p.id, p.team);
       this.fromServe = false;
       const partner = this.players.find((o) => o.team === p.team && o.id !== p.id)!;
-      const isHuman = p.id === this.controlledId && p.team === 0 && !this.autoplay;
+      const isHuman = isHumanP;
       const decision = this.ais[p.team].decisions.get(p.id);
       // Mira do humano: a direção do joystick no momento do toque (em coordenadas do mundo).
       const aim = isHuman ? this.humanAim(human, p.team) : { z: decision?.aimZ ?? 0, depth: decision?.aimDepth ?? 0.6 };
@@ -644,11 +652,8 @@ export class Game {
       let stepTo: { x: number; z: number };
       let cue: number | undefined;
       if (res.anim === "shark") {
-        // Shark começado no ar (o jogador já tinha pulado): o salto mortal assume a subida do corpo
-        // (a animação já tem a altura do salto), e o golpe entra no meio do giro.
-        if (!p.onGround) { p.y = 0; p.vy = 0; p.onGround = true; contactY = hitBall.y; }
         lead = Math.max(lead, 0.05);
-        // de costas para o alvo, com o pé do contato embaixo da bola; o corpo vira durante o último passo
+        // de lado para a rede, com o pé do contato embaixo da bola; o corpo vira durante o último passo
         const st = sharkStance(hitBall, res.target, lead, p.team);
         stepTo = { x: st.x, z: st.z };
         p.targetFacing = st.facing;
@@ -656,7 +661,7 @@ export class Game {
         cue = Math.max(0, lead - 0.22);
       } else {
         // Distância da bola ao corpo no contato de cada golpe (o pé da chapa encontra a bola ~0,9 m à frente).
-        const reachAhead = { touch_pe: 0.9, kick: 0.9, touch_coxa: 0.33, touch_peito: 0.27, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
+        const reachAhead = { touch_pe: 0.9, kick: 0.9, touch_coxa: 0.33, touch_peito: 0.27, peitada: 0.26, touch_cabeca: 0.22 }[res.anim as string] ?? 0.3;
         let dx = ball.x - p.x, dz = ball.z - p.z;
         const dl = Math.hypot(dx, dz);
         if (dl < 1e-3) { dx = Math.sin(p.facing); dz = Math.cos(p.facing); } else { dx /= dl; dz /= dl; }
